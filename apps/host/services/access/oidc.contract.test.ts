@@ -11,14 +11,22 @@ const config = {
   OVIS_OIDC_CLIENT_ID: "terminal", OVIS_OIDC_SUBJECT: "owner",
 };
 const start = "/api/auth/oidc";
+const websocketHeaders = {
+  upgrade: "websocket", connection: "Upgrade", "sec-websocket-version": "13",
+  "sec-websocket-key": Buffer.alloc(16).toString("base64"),
+};
 const fetchHost = fetch;
 let app: ReturnType<typeof createServer>;
 let stateDir: string;
 
+function startHost() {
+  return createServer({ port: 0, token: "fixture", stateDir, machines: false, registerBridge: false, tailscaleOwner: null });
+}
+
 beforeEach(async () => {
   Object.assign(process.env, config);
   stateDir = mkdtempSync(join(tmpdir(), "ovis-oidc-"));
-  app = createServer({ port: 0, token: "fixture", stateDir, machines: false, registerBridge: false, tailscaleOwner: null });
+  app = startHost();
   browser = cookies(await request("/", ""));
 });
 
@@ -37,6 +45,18 @@ function request(path: string, cookie = browser, method = "GET", client = "192.0
   return fetchHost("http://127.0.0.1:" + app.port + path, {
     method, redirect: "manual", headers: { host: "terminal.example", "x-forwarded-proto": "https", "x-forwarded-for": client, origin, cookie },
   });
+}
+
+async function within<T>(promise: Promise<T>, action: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Timed out waiting for " + action)), 1_500);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 it("starts a browser-bound code flow at the configured issuer", async () => {
@@ -84,6 +104,20 @@ it("starts a browser-bound code flow at the configured issuer", async () => {
 });
 
 it("requires a signed ID token, closes the terminal on logout and rejects the old session", async () => {
+  await app.stop(true);
+  for (const name of Object.keys(config)) delete process.env[name];
+  app = startHost();
+  const firstDevice = await pairLegacyDevice("First device");
+  const secondDevice = await pairLegacyDevice("Second device");
+  const roster = await legacyRequest("/api/devices", { headers: legacyAdmin });
+  const { devices } = await roster.json() as { devices: { id: string; label: string }[] };
+  const firstId = devices.find(device => device.label === "First device")!.id;
+  await app.stop(true);
+  Object.assign(process.env, config);
+  app = startHost();
+  browser = cookies(await request("/", ""));
+
+  const legacySockets: WebSocket[] = [];
   const { generateKeyPairSync, sign, createHash } = await import("node:crypto");
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const encode = (data: object) => Buffer.from(JSON.stringify(data)).toString("base64url");
@@ -129,6 +163,16 @@ it("requires a signed ID token, closes the terminal on logout and rejects the ol
     return result;
   }
   try {
+    for (const cookie of [firstDevice, secondDevice]) {
+      expect((await legacyRequest("/api/devices", { headers: { cookie } })).status).toBe(200);
+      expect((await request("/api/devices", cookie)).status).toBe(401);
+      const ws = new WebSocket("ws://127.0.0.1:" + app.port + "/ws", { headers: { host: legacyHost, origin: "http://" + legacyHost, cookie } });
+      legacySockets.push(ws);
+      await within(new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = reject;
+      }), "the paired device socket to open");
+    }
     for (claims of [{ nonce: "wrong" }, { iss: "https://other.example" }, { aud: "other" },
       { aud: ["terminal", "other"] }, { aud: ["terminal", "other"], azp: "terminal" }, { azp: "other" }, { exp: 1 }, { sub: "visitor" }]) {
       expect((await complete()).status).toBe(403);
@@ -168,19 +212,26 @@ it("requires a signed ID token, closes the terminal on logout and rejects the ol
     expect((await request("/api/devices", other + "; " + cookie)).status).toBe(200);
     expect((await request("/api/devices", cookie + "; " + other)).status).toBe(200);
     const upgrade = (cookie: string, from = origin) => fetchHost("http://127.0.0.1:" + app.port + "/ws", {
-      headers: { host: "terminal.example", "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.3", origin: from, cookie,
-        upgrade: "websocket", connection: "Upgrade", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" },
+      headers: { ...websocketHeaders, host: "terminal.example", "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.3", origin: from, cookie },
     });
     expect((await upgrade("")).status).toBe(401);
     expect((await upgrade(cookie, "https://other.example")).status).toBe(403);
+    for (const device of [firstDevice, secondDevice]) expect((await upgrade(device)).status).toBe(401);
     const headers = { host: "terminal.example", "x-forwarded-proto": "wss", "x-forwarded-for": "192.0.2.3", origin, cookie };
     const ws = new WebSocket("ws://127.0.0.1:" + app.port + "/ws", { headers });
     const closed = Promise.withResolvers<void>();
     ws.onclose = () => closed.resolve();
-    await new Promise<void>((resolve, reject) => {
+    await within(new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
       ws.onerror = reject;
-    });
+    }), "the OIDC socket to open");
+    const [first, secondDeviceSocket] = legacySockets as [WebSocket, WebSocket];
+    const revoked = Promise.withResolvers<number>();
+    first.onclose = event => revoked.resolve(event.code);
+    expect((await legacyRequest("/api/devices/" + firstId, { method: "DELETE", headers: legacyAdmin })).status).toBe(204);
+    expect(await within(revoked.promise, "the revoked device socket to close")).toBe(1008);
+    expect((await legacyRequest("/api/devices", { headers: { cookie: firstDevice } })).status).toBe(401);
+    expect((await legacyRequest("/ws", { headers: { ...websocketHeaders, cookie: firstDevice } })).status).toBe(401);
     params = new URL(parallel.headers.get("location")!).searchParams;
     const second = await request(start + "/callback?code=example&state=" + params.get("state"), browser + "; " + cookies(parallel));
     expect(second.status).toBe(303);
@@ -190,37 +241,80 @@ it("requires a signed ID token, closes the terminal on logout and rejects the ol
     const pending = await request(start, cookie);
     const state = new URL(pending.headers.get("location")!).searchParams.get("state");
     const binding = cookies(pending);
-    const afterLogout = request(start + "/callback?code=example&state=" + state, cookie + "; " + binding);
     params = new URL(pending.headers.get("location")!).searchParams;
-    await paused.promise;
-    const sessionOnly = response.headers.getSetCookie().find(value => value.startsWith("__Host-ovis-session-"))!.split(";")[0]!;
-    expect((await request("/api/auth", sessionOnly, "DELETE")).status).toBe(204);
-    resume.resolve();
+    const afterLogout = fetchHost("http://127.0.0.1:" + app.port + start + "/callback?code=example&state=" + state, {
+      headers: { ...headers, "x-forwarded-proto": "https", cookie: cookie + "; " + binding },
+      redirect: "manual", signal: AbortSignal.timeout(3_000),
+    });
+    try {
+      await within(Promise.race([paused.promise, afterLogout.then(() => {
+        throw new Error("Callback completed before the token exchange paused");
+      })]), "the token exchange to pause");
+      const sessionOnly = response.headers.getSetCookie().find(value => value.startsWith("__Host-ovis-session-"))!.split(";")[0]!;
+      await observe(ws);
+      expect((await request("/api/auth", sessionOnly, "DELETE")).status).toBe(204);
+    } finally {
+      resume.resolve();
+      await afterLogout.catch(() => undefined);
+    }
     expect((await afterLogout).status).toBe(403);
-    await closed.promise;
+    await within(closed.promise, "the logged-out OIDC socket to close");
     expect((await request("/api/devices", cookies(second))).status).toBe(401);
     expect((await upgrade(cookie)).status).toBe(401);
     expect((await request("/api/devices", cookie)).status).toBe(401);
+    await observe(secondDeviceSocket);
+    expect((await legacyRequest("/api/devices", { headers: { cookie: secondDevice } })).status).toBe(200);
   } finally {
     provider.mockRestore();
+    for (const ws of legacySockets) ws.close();
   }
 });
 
-it("keeps the existing pairing flow on a separate address", async () => {
-  const local = "http://127.0.0.1:" + app.port;
-  const host = "pc_lab.example";
-  const headers = { host, origin: "http://" + host, "x-herdr-machine": "1", "content-type": "application/json" };
-  const started = await fetchHost(local + "/api/devices/pair/start", {
-    method: "POST", headers: { ...headers, authorization: "Bearer fixture" },
-  });
+async function observe(ws: WebSocket) {
+  const observed = Promise.withResolvers<void>();
+  const onMessage = (event: MessageEvent) => {
+    const message = JSON.parse(String(event.data));
+    if (message.type === "role-ack" && message.mode === "observe") observed.resolve();
+  };
+  const onClose = () => observed.reject(new Error("Socket closed before acknowledging the role"));
+  expect(ws.readyState).toBe(WebSocket.OPEN);
+  ws.addEventListener("message", onMessage);
+  ws.addEventListener("close", onClose, { once: true });
+  try {
+    ws.send(JSON.stringify({ type: "role", mode: "observe" }));
+    await within(observed.promise, "the socket to acknowledge its role");
+  } finally {
+    ws.removeEventListener("message", onMessage);
+    ws.removeEventListener("close", onClose);
+  }
+}
+
+const legacyHost = "pc_lab.example";
+const legacyGuard = { "x-herdr-machine": "1", "content-type": "application/json" };
+const legacyAdmin = { ...legacyGuard, authorization: "Bearer fixture" };
+
+function legacyRequest(path: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("host", legacyHost);
+  headers.set("origin", "http://" + legacyHost);
+  return fetchHost("http://127.0.0.1:" + app.port + path, { ...init, headers });
+}
+
+async function pairLegacyDevice(label: string) {
+  const started = await legacyRequest("/api/devices/pair/start", { method: "POST", headers: legacyAdmin });
   expect(started.status).toBe(200);
   const { code } = await started.json() as { code: string };
-  const paired = await fetchHost(local + "/api/devices/pair", {
-    method: "POST", headers, body: JSON.stringify({ code, label: "Phone" }),
+  const paired = await legacyRequest("/api/devices/pair", {
+    method: "POST", headers: legacyGuard, body: JSON.stringify({ code, label }),
   });
   expect(paired.status).toBe(204);
   const cookie = paired.headers.get("set-cookie")!.split(";")[0]!;
-  expect((await fetchHost(local + "/api/devices", { headers: { host, cookie } })).status).toBe(200);
+  expect((await legacyRequest("/api/devices", { headers: { cookie } })).status).toBe(200);
+  return cookie;
+}
+
+it("keeps the existing pairing flow on a separate address", async () => {
+  const cookie = await pairLegacyDevice("Phone");
   expect((await request("/api/devices", cookie)).status).toBe(401);
 });
 
