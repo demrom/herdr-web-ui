@@ -74,6 +74,7 @@ export interface RequestServices {
   readonly stateDir: string;
   readonly hostname: string;
   readonly token: string;
+  readonly oidc?: ReturnType<typeof import("../services/access/oidc.ts").hostOidc>;
   readonly bootId: string;
   readonly devices: DeviceStore;
   /** the joins no window of this PC has seen yet (apps/host/services/access/join-notices.ts) */

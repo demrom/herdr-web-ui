@@ -13,15 +13,21 @@ import { cameThroughProxy, decideAccess, decideMachineAccess, forwardingHeaders,
 import { tailnetNodeGate } from "../services/access/tailnet-nodes.ts";
 import { TAILSCALE_CONTROLS } from "./dispatch-routes.ts";
 import { jsonResponse, setRequestRoute } from "../platform/http.ts";
+import { oidcStart, oidcCallback, oidcClientAddress } from "../services/access/oidc.ts";
 import { sameOrigin } from "../services/access/machine-security.ts";
 import { auditActor } from "../services/access/audit-log.ts";
 
 /** Authenticate the transport first, then check the request against that grant before any handler can run. */
 export async function admitRequest(request: Request, headers: Headers, ctx: ServerContext): Promise<RouteRequest | Response> {
   const { options, token, devices, identityOf, serveOnly } = ctx.services;
+  const relayPeer = ctx.peer.kind === "relay" ? ctx.peer.device : undefined;
+  const requestHost = request.headers.get("host");
+  if (ctx.services.oidc && relayPeer === undefined && !requestHost) return new Response(null, { status: 400 });
+  const authority = relayPeer === undefined && requestHost ? ctx.services.oidc?.authority(requestHost) : undefined;
+  if (authority === "invalid") return new Response(null, { status: 403 });
+  const oidc = authority === "oidc" ? ctx.services.oidc : undefined;
   const url = new URL(request.url);
   const { pathname } = url;
-  const relayPeer = ctx.peer.kind === "relay" ? ctx.peer.device : undefined;
   const target = hostTarget(url);
   // an account-joined device has a paired device's rights while the account lists it with the key it signed in with
   if (ctx.peer.kind === "relay" && devices.isAccountRow(ctx.peer.device.id)) {
@@ -42,11 +48,30 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   const funnel = relayPeer === undefined && request.headers.has("tailscale-funnel-request");
   const tailscaleLogin = relayPeer === undefined ? request.headers.get("tailscale-user-login") : null;
   const forwardedFor = relayPeer === undefined ? request.headers.get("x-forwarded-for") : null;
-  const requestHost = request.headers.get("host");
+  const oidcClient = oidc && oidcClientAddress(request);
+  if (oidc) {
+    const origin = request.headers.get("origin");
+    const proto = request.headers.get("x-forwarded-proto");
+    const secure = proto === "https" || (proto === "wss" && request.headers.get("upgrade")?.toLowerCase() === "websocket" && sameOrigin(request));
+    if (!secure || !loopback || !oidcClient ||
+        (origin !== null && origin !== oidc.origin) || (request.headers.has("upgrade") && origin !== oidc.origin)) {
+      return new Response(null, { status: 403 });
+    }
+    if (pathname === oidcStart || pathname === oidcCallback) {
+      setRequestRoute(pathname);
+      return oidc.login(request, url, oidcClient);
+    }
+    if (pathname === "/api/auth") {
+      if (request.method !== "DELETE" || origin !== oidc.origin || !sameOrigin(request)) return new Response(null, { status: 403 });
+      return oidc.logout(request);
+    }
+    if (pathname === "/api/devices/pair") return new Response(null, { status: 403 });
+    if (mutatingMethod(request.method) && origin !== oidc.origin) return new Response(null, { status: 403 });
+  }
   // the guessing budget of the address that asks (auth.ts): a token presented while it waits is not compared
   // on the LAN listener `via lan-https` puts every peer in one shared budget too (auth.ts sharedKey)
   const client = relayPeer !== undefined ? `relay:${relayPeer.id}` : ctx.lanHttps === true && ip !== null ? `${ip.address} via lan-https` : authClient(ip?.address ?? null, request.headers);
-  const presented = relayPeer === undefined ? presentedToken(request, token, client) : null;
+  const presented = relayPeer === undefined && !oidc ? presentedToken(request, token, client) : null;
   // counted at once, before any await below lets a concurrent guess pass the same check. Every
   // wrong token counts, a paired watch device's too (a right one would upgrade it to drive)
   if (presented === "wrong") recordPresentedTokenFailure(client);
@@ -55,7 +80,7 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   try {
     // a script's `Authorization: Device` header stands for the cookie a browser holds (#2744)
     // the machine profile reads no device cookie: it lets in no device but through the relay
-    pairedDevice = relayPeer ?? (options.profile === "machine" ? null : devices.match(deviceAuthorizationValue(request) ?? deviceCookieValue(parseCookies(request.headers.get("cookie")))));
+    pairedDevice = relayPeer ?? (options.profile === "machine" || oidc ? null : devices.match(deviceAuthorizationValue(request) ?? deviceCookieValue(parseCookies(request.headers.get("cookie")))));
   } catch (error) {
     // First-cookie confirmation is an authorization write, not best-effort telemetry.
     return errorResponse(error);
@@ -74,11 +99,13 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
     if (relayPeer !== undefined) return "relay";
     return observedIngress({ ...requestShape, ...identity, peerKnown: ip !== null, forwardingHeaders: forwardingHeaders(request.headers) });
   };
+  const session = oidc?.session(request);
+  if (oidc && oidcClient && !session && pathname === "/" && request.method === "GET") return oidc.entry(request);
   let access = options.profile === "machine" ? decideMachineAccess({ relayPeer, ownerSocket: ctx.ownerSocket === true, host: requestHost, forwarded: machineForwardingHeaders(request.headers) }) : decideAccess({
     relayPeer,
     ...requestShape,
     host: requestHost,
-    tokenMatched,
+    tokenMatched: oidc ? !!session : tokenMatched,
     device: pairedDevice,
     ...identity,
     tokenConfigured: token !== "",
@@ -97,9 +124,14 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
     }));
   }
   const node = tailnetNode;
+  const untilRefused = node === null ? session : (close: () => void) => {
+    const stopNode = ctx.services.tailnetNodes.onBlocked(node, close);
+    const stopSession = session?.(close);
+    return () => { stopNode(); stopSession?.(); };
+  };
   const permissions = new PermissionManager(access, {
     loopback, forwarded,
-    untilRefused: node === null ? undefined : (close) => ctx.services.tailnetNodes.onBlocked(node, close),
+    untilRefused,
   });
   const { ownWindow, readOnly, loginOwner } = permissions;
   // who is told of a join that waits to be seen, and may mark it seen (apps/host/services/access/join-notices.ts shownTo)

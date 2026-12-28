@@ -146,6 +146,8 @@ async function gzipOf(body: Uint8Array<ArrayBuffer>, keep: boolean, signal?: Abo
 
 export async function compressResponse(request: Request, response: Response | undefined): Promise<Response | undefined> {
   if (response === undefined) return response;
+  // Admission can reject a malformed Host before Bun's request URL is parseable.
+  if (response.status === 403 && !URL.canParse(request.url)) return response;
   const { pathname } = new URL(request.url);
   if (!negotiable(pathname, response)) return response;
   const headers = new Headers(response.headers);

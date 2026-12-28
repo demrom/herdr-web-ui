@@ -21,6 +21,7 @@ import { appBuild } from "./services/updates/app-revision.ts";
 import { dirname, join } from "node:path";
 import type { PendingMessage, SessionSnapshot } from "../../packages/protocol/protocol.ts";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
+import { hostOidc } from "./services/access/oidc.ts";
 import { isLoopbackBind, lanExposed } from "./services/access/access.ts";
 import { DeviceStore, markBeforeMove } from "./services/access/devices.ts";
 import { readDeviceRegistry, type StoredDevice } from "./services/access/device-registry.ts";
@@ -288,6 +289,7 @@ export function createServer(
   const ipv6Loopback = (options.ipv6Loopback ?? process.env["OVIS_IPV6_LOOPBACK"] === "1") && hostname === "127.0.0.1";
   /** Empty token = gate disabled; every route then behaves exactly as it did before auth existed. */
   const token = options.token ?? process.env["OVIS_TOKEN"] ?? "";
+  const oidc = options.profile === "machine" ? undefined : hostOidc(token);
   // A folder of another relay identity is another PC, not a source of rows, account state or pairings, Step 2 on or
   // off (P12, T48): asked before its pin counts for anything, so another PC's folder changes nothing for a PC that
   // follows no list
@@ -804,7 +806,7 @@ export function createServer(
       switchRuntime: () => { const answer = options.runtimeService!.request("herdr-core"); return answer.ok ? null : answer.message; },
       ...(options.herdrCoreInstaller ? { installer: options.herdrCoreInstaller } : {}),
     }) : null,
-    options, stateDir, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), dispatch: handleRequest, hostname, token, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, auditLog,
+    options, stateDir, relay: ovisRelay, relayReceiptIds: new RelayReceiptIds(), dispatch: handleRequest, hostname, token, oidc, bootId, devices, joins, accountMailbox, accountHolds, accountRows, preferences, herdrSidebar, identityOf, serveOnly, tailnetNodes, whoisNode: (address: string) => tailnet.node(address), shellAgents, agentDetector, agentOffered, agentInstaller, openCodeState, approvals, cliProxyRoutes, usageLogin, usage, usageAccounts, systemSampler, fontsDir: join(stateDir, "fonts"), browserSnapshot, core, seen, piReader, orderSequence, clientConnectionLog, requestLog, auditLog,
     accountMove,
     browserPanels,
     browserControls,

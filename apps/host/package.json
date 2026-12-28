@@ -7,9 +7,10 @@
   "description": "The Ovis server (the host each PC runs)",
   "purpose": "The server each PC runs: it serves the clients and runs the sessions, agents and terminals they reach.",
   "dependencies": {
-    "@ovis/protocol": "workspace:*",
     "@ovis/crypto": "workspace:*",
+    "@ovis/hc": "workspace:*",
     "@ovis/mux": "workspace:*",
-    "@ovis/hc": "workspace:*"
+    "@ovis/protocol": "workspace:*",
+    "openid-client": "6.9.1"
   }
 }

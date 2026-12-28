@@ -1087,3 +1087,20 @@ On local herdr-core, you can [enable a private Codex app server](#configuration)
 
 Samsung Internet has a forced dark mode that repaints every page, including one that brings its own light and dark themes, as this app does. A light theme comes out dark, and a dark one is darkened a second time: similar shades run together, and the bars of the plan meters can look empty. Turn off **Force dark mode for web content** in Samsung Internet's settings, or open the app in Chrome.
 </details>
+
+## OpenID Connect on a dedicated address
+
+To let one person open this PC in a browser, register a public client with your OpenID Provider. Discovery must advertise S256. The ID token must name the client ID as its only audience. Use authorization code flow with S256 PKCE, RS256 ID tokens and the `openid` scope. Register exactly `https://terminal.example/api/auth/oidc/callback` for the address below. Export these variables in the environment that starts Ovis, along with `OVIS_TOKEN`, and restart the host.
+
+```sh
+export OVIS_OIDC_ORIGIN=https://terminal.example
+export OVIS_OIDC_ISSUER=https://identity.example
+export OVIS_OIDC_CLIENT_ID=terminal
+export OVIS_OIDC_SUBJECT=owner
+```
+
+Use the issuer's exact spelling and the subject it issues to this client. That person can drive the terminals. Keep a strong `OVIS_TOKEN` set for the other addresses. The host refuses incomplete settings. Leave all four OIDC variables unset for the usual sign-in.
+
+Use a dedicated hostname for this PC on HTTPS port 443 or a custom port other than 80. Browsers send its cookies to every HTTPS port on that hostname, so reserve all of those ports for trusted services. Terminate TLS at a trusted proxy on the same machine, preserve Host, overwrite `X-Forwarded-For` with a single client IP address and `X-Forwarded-Proto` with `https` and forward WebSocket upgrades. For upgrades the proxy can also send `wss`. Keep the host on loopback and let only the trusted proxy reach it. Apply a global rate limit at the proxy to the sign-in page, `/api/auth/oidc` and its callback. Opening the page uses no server-side sign-in slot. The host allows 1,024 pending attempts, including up to 16 per forwarded client IP, and 1,024 active sessions. It also tracks up to 1,024 started sign-in pages until their original five-minute expiry to prevent reuse after logout. Reaching a limit returns 429 and can block new sign-ins. Unused sign-in pages expire after five minutes. Keep callback queries and cookies out of proxy logs. Open the HTTPS address and follow the sign-in link. Other addresses still accept the usual token and paired devices, so restrict which addresses the proxy serves.
+
+A same-origin `DELETE /api/auth` cancels pending sign-ins, ends the browser session and closes its terminal connections. A session lasts at most an hour and ends on host restart. The provider may still remember your sign-in. To turn this off, remove the four settings and restart the host.
