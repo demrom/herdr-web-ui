@@ -33,9 +33,9 @@ function cookies(response: Response) {
 }
 
 let browser = "";
-function request(path: string, cookie = browser, method = "GET") {
+function request(path: string, cookie = browser, method = "GET", client = "192.0.2.3") {
   return fetchHost("http://127.0.0.1:" + app.port + path, {
-    method, redirect: "manual", headers: { host: "terminal.example", "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.3", origin, cookie },
+    method, redirect: "manual", headers: { host: "terminal.example", "x-forwarded-proto": "https", "x-forwarded-for": client, origin, cookie },
   });
 }
 
@@ -252,6 +252,31 @@ it("limits outstanding attempts per proxy client", async () => {
       redirect: "manual", headers: { host: "terminal.example", "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.1", cookie: cookies(other) },
     })).status).toBe(303);
   } finally {
+    provider.mockRestore();
+  }
+});
+
+it("counts logged-out pages against the client that started them until they expire", async () => {
+  const provider = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+    issuer, authorization_endpoint: issuer + "/authorize", token_endpoint: issuer + "/token",
+    jwks_uri: issuer + "/keys", code_challenge_methods_supported: ["S256"],
+  }));
+  const now = Date.now();
+  const clock = spyOn(Date, "now").mockReturnValue(now);
+  try {
+    for (let i = 0; i < 32; i++) {
+      const page = cookies(await request("/", ""));
+      expect((await request(start, page)).status).toBe(303);
+      expect((await request("/api/auth", page, "DELETE", "192.0.2.4")).status).toBe(204);
+      expect((await request(start, page)).status).toBe(403);
+    }
+    const fresh = cookies(await request("/", ""));
+    expect((await request(start, fresh)).status).toBe(429);
+    expect((await request(start, fresh, "GET", "192.0.2.4")).status).toBe(303);
+    clock.mockReturnValue(now + 301_000);
+    expect((await request(start, cookies(await request("/", "")))).status).toBe(303);
+  } finally {
+    clock.mockRestore();
     provider.mockRestore();
   }
 });

@@ -10,12 +10,14 @@ const sessionName = "__Host-ovis-session-";
 const lifetime = 3600;
 const attemptLifetime = 300;
 const perClient = 16;
+// Retained pages outlive completed attempts, including successful sign-ins.
+const pagesPerClient = 32;
 const pendingLimit = 1024;
 const sessionLimit = 1024;
 
 type Grant = { key: string; expires: number; listeners: Set<() => void> };
 type Attempt = { client: string; binding: string; nonce: string; verifier: string; expires: number; claimed: boolean };
-type Browser = { pageExpires: number; revoked?: boolean; expires: number; attempts: Map<string, Attempt>; grant?: Grant };
+type Browser = { pageClient: string; pageExpires: number; revoked?: boolean; expires: number; attempts: Map<string, Attempt>; grant?: Grant };
 
 export function oidcClientAddress(request: Request) {
   const value = request.headers.get("x-forwarded-for");
@@ -174,8 +176,11 @@ export function hostOidc(token: string) {
           const key = name.slice(browserName.length);
           const expires = pageExpiry(key);
           if (expires > Date.now() && !browsers.has(key)) {
-            if ([...browsers.values()].filter(browser => browser.pageExpires > Date.now()).length >= pendingLimit) return answer(429);
-            const record = { pageExpires: expires, expires, attempts: new Map<string, Attempt>() };
+            // Logout releases attempts but retains the page to prevent replay. Charge it to its original client.
+            const now = Date.now();
+            const pages = [...browsers.values()].filter(browser => browser.pageExpires > now);
+            if (pages.length >= pendingLimit || pages.filter(browser => browser.pageClient === client).length >= pagesPerClient) return answer(429);
+            const record = { pageClient: client, pageExpires: expires, expires, attempts: new Map<string, Attempt>() };
             browsers.set(key, record);
             available.push([key, record]);
             break;
