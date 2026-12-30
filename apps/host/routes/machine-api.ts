@@ -12,8 +12,8 @@ import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts
 import { updateRequestAllowed } from "../services/updates/update-api.ts";
 import { crossSiteFileRead } from "../services/files/file-view.ts";
 import { withoutHiddenTokens } from "../herdr-host/herdr-sidebar.ts";
-import { moveAll, moveAllPlans } from "../services/machines/remote-move.ts";
 import { ADDRESS_PC_WORDS, AddressPcError } from "../services/machines/address-pc.ts";
+import { SSH_PC_WORDS, SshPcError } from "../services/machines/ssh-link.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
 
@@ -63,6 +63,9 @@ export const machineEventsQueuedBytes = (): number => {
   for (const queue of eventsQueues) total += queue.queued();
   return total;
 };
+
+/** So long a request waits for the end of an add over SSH, before it tells what was said so far. */
+const SSH_ADD_WAITS_MS = 2_000;
 
 interface MachineRequestOptions extends Pick<MachineEventDocument, "preferences" | "herdrSidebar" | "seen" | "browserPanels" | "pairings"> {
   readonly onRevoke?: ((close: () => void) => () => void) | undefined;
@@ -261,6 +264,20 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
         return fail(`address_pc_${error.failure}`, message, status);
       }
     }
+    // Add PC, by SSH, from the same windows. 202: it goes on, and the same request asks for its end
+    if (parts[0] === "ssh" && parts.length === 1 && request.method === "POST") {
+      setRequestRoute("/api/machines/ssh");
+      const body: unknown = await request.json().catch(() => null);
+      if (!isJsonObject(body)) return fail("invalid_body", "Expected where ssh goes", 400);
+      try {
+        const answer = await manager.addSsh(body.destination, body.install === true, SSH_ADD_WAITS_MS);
+        return "machine" in answer ? jsonResponse({ machine: wireMachine(answer.machine, UNASKED_ROSTER_WIRE) }, 201) : jsonResponse(answer, 202);
+      } catch (error) {
+        if (!(error instanceof SshPcError)) throw error;
+        const [message, status] = SSH_PC_WORDS[error.failure], { said, command } = error.more;
+        return jsonResponse({ error: { code: `ssh_pc_${error.failure}`, message, ...(said ? { said } : {}), ...(command ? { command } : {}) } }, status);
+      }
+    }
     if (parts[0] === "ssh-candidates" && parts.length === 1) {
       setRequestRoute("/api/machines/ssh-candidates");
       // adding a PC is a driving device's; a watching one is not told which hosts this PC knows either
@@ -272,16 +289,6 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       setRequestRoute("/api/machines/settings");
       if (request.method !== "GET") return fail("method_not_allowed", "Use GET", 405);
       return jsonResponse(manager.settings());
-    }
-    if (parts[0] === "runtime" && parts[1] === "move-all" && parts.length === 2) {
-      setRequestRoute("/api/machines/runtime/move-all");
-      if (readOnly) return fail("read_only", "this device can only watch", 403);
-      if (!owner) return fail("forbidden", MOVE_OWNER_ONLY, 403);
-      if (request.method !== "POST") return fail("method_not_allowed", "Use POST", 405);
-      if (!updateRequestAllowed(request)) return fail("forbidden", MOVE_FROM_PAGE, 403);
-      const plans = moveAllPlans(await request.json().catch(() => null), manager.list().length);
-      if (!plans) return fail("invalid_body", "Expected { plans: [{ machine_id, revision }] }, each PC once", 400);
-      return jsonResponse(await moveAll(manager, plans), 202);
     }
     const id = parts[0]!;
     if (parts.length === 2 && parts[1] === "update") {

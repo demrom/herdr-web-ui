@@ -16,7 +16,7 @@ scripts/self-hosted-runner/run.sh --repo OWNER/NAME --build
 scripts/self-hosted-runner/run.sh --once                  # one container per slot, then exit
 ```
 
-A runner registers with the label `ovis-linux`, the one `ci.yml` asks for ([When jobs come here](#when-jobs-come-here)). `--labels` replaces it: a list without `ovis-linux` makes a runner that gets no job.
+A runner registers with the label `ovis-linux`, the one `ci.yml` asks for ([When jobs come here](#when-jobs-come-here)); its browser job asks for `self-hosted-ovis-dedicated`, which only the permanent hosts add. `--labels` replaces it: a list without `ovis-linux` makes a runner that gets no job.
 
 The image `herdr-ci-runner:local` is built when missing or with `--build`. The launcher never stops, kills or force-removes a runner container, since a runner that is or may be registered can be handed a job at any moment; the only one it removes is one docker reports as exited, by its id. Ctrl+C retires each slot's runner instead: it writes the container's retiring record, asks GitHub to remove the registration (GitHub refuses for a runner with a job, which then runs to its end), and leaves the container to end on its own (the runners are `--ephemeral`); the stop returns once that is asked, containers may outlive it, and the next launcher's slot waits for them. A slot that holds no container at the stop keeps its registration (its container may be about to start and register); one docker or GitHub cannot answer for is left as it is. The registrations of the launcher's own slots (`herdr-ci-<host>-1` to `herdr-ci-<host>-<count>`) that hold no container are removed at its next start, before it starts any runner. Runner containers are started with `--sig-proxy=false`, so a signal to the launcher or its whole process group (Ctrl+C, a group TERM) never reaches a runner. It then deletes the registrations of its own slots (`herdr-ci-<host>-1` to `herdr-ci-<host>-<count>`) still there; a launcher copy's runners (`herdr-ci-<host>-main-1`) and a slot past the count keep theirs. `--once` exits nonzero if a registration token or a container fails; its status is not the job's conclusion.
 
@@ -116,7 +116,7 @@ The job's side comes with the checked-out commit and the launcher's is the insta
 
 GitHub's machines come first. `ci-runner-route.sh` counts, once a run, the hosted jobs that run or wait; while they and this run's own 23 stay within 48 (GitHub's Team plan runs 60 at once, the other workflows' jobs among them), its Linux tests run there. Over that they come to the runners with the label `ovis-linux`, unless eight jobs already wait for one. A run whose jobs GitHub has not made or not all listed yet counts as 23. When the jobs cannot be read, or not within 40 seconds, or more than 60 runs are live, the count is unknown, not zero, and the run comes here. A fork's pull request never comes here, and neither does a merge queue run, whose group can hold one.
 
-No run comes here unless a runner with that label was seen online in the last five minutes, since a job waits a day for a runner that is not there. "Seen" is the repository variable `CI_RUNNERS_SEEN`: a systemd user timer on the maintainer PC runs `heartbeat.sh` with an admin `gh`. Without it everything stays on GitHub's machines.
+No run comes here unless a runner with both labels was seen online in the last five minutes, since a job waits a day for a runner that is not there. "Seen" is the repository variable `CI_RUNNERS_SEEN`: a systemd user timer on the maintainer PC runs `heartbeat.sh` with an admin `gh`. Without it everything stays on GitHub's machines.
 
 ```ini
 # ~/.config/systemd/user/ovis-runner-heartbeat.service
@@ -157,7 +157,7 @@ The herdr-core live contract runs against the hc Ovis ships: its version and arc
 | --- | --- | --- |
 | `CHECK_HOST_MAX_RUNS` | `CHECK_MAX_RUNS` (1 to 12) | herdr-backed lanes of every runner of the host |
 | `CHECK_HOST_TEST_SHARDS` | `HERDR_TEST_SHARDS` | Integration tests |
-| `CHECK_HOST_BROWSER_WORKERS` | `BROWSER_WORKERS` | both browser jobs (capped at their script count) |
+| `CHECK_HOST_BROWSER_WORKERS` | nothing any more | accepted, so that a host's file that still has it stays valid |
 | `CHECK_HOST_UNIT_WORKERS` | `UNIT_TEST_WORKERS` | Fast checks |
 
 - Every runner of a host must read the same file, since they share the slots. Keep it outside this directory (`~/.config/ovis-ci-runner/host.env`), so copying the directory again leaves it alone.

@@ -26,6 +26,12 @@
       "path": "./packages/account/tsconfig.web.json"
     },
     {
+      "path": "./packages/browser/tsconfig.web.json"
+    },
+    {
+      "path": "./packages/browser/tsconfig.bun.json"
+    },
+    {
       "path": "./packages/hc/tsconfig.bun.json"
     },
     {
@@ -41,6 +47,9 @@
       "path": "./packages/terminal/tsconfig.web.json"
     },
     {
+      "path": "./apps/browser-extension"
+    },
+    {
       "path": "./apps/telemetry"
     },
     {
@@ -53,22 +62,28 @@
       "path": "./apps/relay/tsconfig.bun.json"
     },
     {
-      "path": "./next/bridge/lib/tsconfig.json"
+      "path": "./packages/wire/tsconfig.web.json"
+    },
+    {
+      "path": "./packages/wire/tsconfig.bun.json"
+    },
+    {
+      "path": "./packages/agents/tsconfig.bun.json"
+    },
+    {
+      "path": "./packages/api/tsconfig.bun.json"
+    },
+    {
+      "path": "./apps/web/bridge/lib/tsconfig.json"
+    },
+    {
+      "path": "./apps/web/bridge/tsconfig.json"
+    },
+    {
+      "path": "./apps/web/tsconfig.ways.json"
     },
     {
       "path": "./apps/web/tsconfig.web.json"
-    },
-    {
-      "path": "./next/bridge/tsconfig.json"
-    },
-    {
-      "path": "./next/tsconfig.bun.json"
-    },
-    {
-      "path": "./next/tsconfig.ways.json"
-    },
-    {
-      "path": "./next/tsconfig.web.json"
     },
     {
       "path": "./tsconfig.server.json"

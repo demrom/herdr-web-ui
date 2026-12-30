@@ -6,12 +6,13 @@ Install, connect and use Ovis on your desktop and phone.
 
 ## The new screens in 0.6
 
-Open the same PC address, bookmark or home screen icon as before. A new install starts with
-**New work** and **Install an agent** in the list. On a PC you can also choose **Connect your phone**:
+Open the same PC address, bookmark or home screen icon as before. Where nothing is open the
+place beside the list is empty: **+** over the list opens a terminal. Agents are installed in
+**Settings → Agents**. On a PC, **Connect** in **Settings → PCs & devices** leads a phone here:
 it shows a QR code where this PC has an address that a phone can open or its relay is on (in a
-browser on another device that is not paired yet, choose **Get a pairing code** first). Where it has
-neither, it offers to [turn on the Ovis relay](#through-the-ovis-relay), and **Use Tailscale or Wi-Fi
-instead** leads through the steps for Tailscale.
+browser on another device that is not paired yet, press **Show QR** first). Where it has
+neither, it offers to [turn on the Ovis relay](#through-the-ovis-relay), and **Tailscale**
+beside **Route** leads through the steps for that.
 If you updated from 0.5.19 in an open tab, finish typing and choose **Reload app** when the update
 is ready. Other tabs keep their current page until you reload them.
 
@@ -20,11 +21,15 @@ drafts, terminal input lines, settings and the alert subscription carry over at 
 message that was still queued in 0.5.19 stays there so it cannot be sent twice. If a built-in theme is
 unavailable, the new screens use Codex and keep your earlier choice.
 
-For a few things the earlier page still opens for a moment: **Other settings** in Settings, a prefilled
-form, a specific settings row and a file in a separate tab. Closing the settings brings you back, and so
-does loading the page again when you came from the new screens. A link or bookmark of such a page opens
-it again when you reload it; open the address without the rest of the link to get to the new screens.
-The screenshots below show the earlier screens.
+The screens of 0.5.19 are no longer part of Ovis. A saved link to one of them opens the same thing in the new
+screens: a pane, a file, a form for new work or a settings page. Another PC in your list that still runs 0.5.19
+has **Update Ovis**, and a way to its own page. At [app.ovis.sh](https://app.ovis.sh) and in the phone apps such
+a PC opens in the screens of 0.5.19 until you update it.
+
+Such a PC [updates by itself](#a-pc-that-is-too-old-to-open) when you open the list, as soon as a release with
+the new screens is out for it.
+
+The screenshots below show the screens of 0.5.19.
 
 ## A look around
 
@@ -101,18 +106,9 @@ You need herdr 0.9.3+, running, and Bun 1.5+, and for attached terminals the Rus
 
 </details>
 
-**2. Open it** at **http://127.0.0.1:7317**. The installed app belongs to that exact address: `localhost:7317` is another address to the browser. Every workspace of your herdr session is a row in the sidebar, as in herdr's own; its tabs are a strip over the pane area, and the active tab shows all its split panes together. Start an agent with **New workspace**, or add a tab with **New tab** (the strip's `+`, a tab's right-click menu, or the command palette). Right-click a tab, a pane or an agent's row for its actions (rename, move, split, zoom, swap, **Bring pane here…**, close); on a phone, the selected tab's **⋯** has them. Drag a tab to reorder it, and drag the line between two panes to resize them. A tab's menu also has **Pin tab**, which keeps the tab first in the strip as its icon and status alone on every device of this server, and **Close other tabs** and **Close tabs to the right**, which ask first, close only the tabs that were there when the menu opened, and leave pinned tabs and tabs holding a locked agent open. Closing a pinned tab asks first too. Each pane keeps its own Chat/Terminal view and unsent draft. Turn on Settings → Appearance → **List switch atop the sidebar** for a switch between **All**, **Workspaces** and **Agents**.
+**2. Open it** at **http://127.0.0.1:7317**. The installed app belongs to that exact address: `localhost:7317` is another address to the browser. Every workspace of your herdr session is a row in the sidebar, as in herdr's own; its tabs are a strip over the pane area, and the active tab shows all its split panes together. Start an agent with **New workspace**, or add a tab with **New tab** (the strip's `+` or a tab's right-click menu). Right-click a tab, a pane or an agent's row for its actions (rename, move, split, zoom, swap, **Bring pane here…**, close); on a phone, the selected tab's **⋯** has them. Drag a tab to reorder it, and drag the line between two panes to resize them. A tab's menu also has **Pin tab**, which keeps the tab first in the strip as its icon and status alone on every device of this server, and **Close other tabs** and **Close tabs to the right**, which ask first, close only the tabs that were there when the menu opened, and leave pinned tabs and tabs holding a locked agent open. Closing a pinned tab asks first too. Each pane keeps its own Chat/Terminal view and unsent draft.
 
-To see two panes side by side, drag a workspace row, an **Agents** row, a tab or a pane's title onto the left or right half of the pane area. Within one tab, drop a pane's title on another pane's title to swap them, or on another pane's body or edge to move it beside, above or below that pane, up to four at once.
-
-A tool that starts background workers or subagents can keep them out of the way: tag each such
-pane with `herdr pane report-metadata <pane_id> --source <id> --token role=background`. The
-**Agents** list then shows those panes, and the helpers they start, after the others under
-**Background agents**, folded at first. A background agent that asks a question moves up with the
-others until it is answered. Workspaces can be set apart the same way: tag each one with
-`herdr workspace report-metadata <workspace_id> --source <id> --token role=background`, and turn on
-**Settings > Appearance > Background workspaces apart** (off by default) to list them under
-**Background workspaces**.
+To see something beside the open tab, drag its name onto the pane area: an **Agents** row, a worktree, a workspace or a tab, also of another PC. A light shows the side it goes to: left, right, above or below. In the middle of one that is shown already it takes that one's place, and the arrow in its title leads back. Up to three are shown around a tab. They stay there whichever tab you open, until you choose **Take away**, which ends nothing. Each stays where it is in herdr, and only this browser window shows it there: drag its title to another side, and drag the lines between them to resize them. Press in one, or click its title, to work in it: its title is lit then, **Chat** and **Terminal** at the top turn that one, and the next name you press in the list, or the key for the next agent, comes to its place instead of opening its own tab. On a tablet, rest a finger on a name in the list first to drag it. An agent's menu has **Open beside** for the same.
 
 To close several agents at once, Cmd-click (Ctrl-click off a Mac) or Shift-click their rows in the
 **Agents** list, then right-click one of them and choose **Close N agents**: it asks once, saying
@@ -187,7 +183,7 @@ Ovis replaces none of them. The terminals it shows from herdr or the Herdr app a
 
 ## Supported agents
 
-Every agent herdr runs shows up with its live status, terminal and alerts. How much of the chat works depends on the agent: all of it for Claude Code; most of it for Codex, omp and omo; part of it for pi, OpenCode, Hermes, Antigravity, Grok and the rest of the table, with fewer prompt cards and extras. Any other agent shows the terminal's text where the chat would be, and the real terminal always works.
+Every agent herdr runs shows up with its live status, terminal and alerts. How much of the chat works depends on the agent: all of it for Claude Code; most of it for Codex, omp and omo; part of it for pi, OpenCode, Hermes, Antigravity, Grok, Devin CLI, Gajae Code, Kimi Code, Muse Code, Gemini CLI and the rest of the table, with fewer prompt cards and extras. Any other agent shows the terminal's text where the chat would be, and the real terminal always works.
 
 The chat view reads the agent's own session files wherever it knows where they are:
 
@@ -202,8 +198,16 @@ The chat view reads the agent's own session files wherever it knows where they a
 | **Grok** | Native update log on Linux and macOS; Windows uses Terminal | — use Terminal |
 | **Hermes** | Native SQLite session store | — use Terminal |
 | **Antigravity (agy)** | **Experimental; macOS untested.** Native ledger. On Windows, Chat only reads it, while the runtime or `agy --conversation <id>` names the conversation; send from Terminal | — use Terminal |
-| **DeepSeek Harness** (`dsh-tui`) | **Linux.** Native session log. Install it from **Settings → Agents** or the setup guide (`npm install -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui`; its first start needs pnpm), and start it from **New workspace**, **New tab with agent…** or **New worktree**. macOS uses Terminal; Windows is not offered | — use Terminal |
+| **Devin CLI** | Native session in its own database, found by the lock its process holds | ✓ folder trust, approvals, questions and plans |
+| **Gajae Code** (`gjc`) | Native session file. It needs no extension of Ovis | ✓ questions and hook approvals; a plan in a pane narrower than about 97 columns — use Terminal |
+| **Kimi Code** | Native wire log of the pane's own Kimi. On herdr, install its integration (`herdr integration install kimi`): without it a Kimi at work looks idle. On macOS a `KIMI_CODE_HOME` is found only beside `~/.kimi-code`, under a name that begins so (`~/.kimi-code-work`); elsewhere the terminal's text stands in for the chat | ✓ folder trust, approvals, questions and plans |
+| **Muse Code** | Native session log on Linux and macOS | ✓ folder trust, approvals and questions; one that has no room in a low pane — use Terminal |
+| **Gemini CLI** | Native session file. Its status comes from the title of its terminal: leave **Dynamic Window Title** on in its `/settings` | ✓ folder trust, approvals, plans, and questions with up to three answers in sight; longer lists — use Terminal |
+| **DeepSeek Harness** (`dsh-tui`) | **Linux.** Native session log. Install it from **Settings → Agents** (`npm install -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui`; its first start needs pnpm), and start it from **New workspace**, **New tab with agent…** or **New worktree**. macOS uses Terminal; Windows is not offered | — use Terminal |
 | **Anything else**, Letta Code and Prime Agent included | The terminal's text | — use Terminal |
+
+Devin CLI, Gajae Code, Kimi Code, Muse Code and Gemini CLI were not tried on Windows: there Chat knows a conversation
+only by the words on the screen, and shows the terminal's text where those fit more than one.
 
 While Claude Code writes a reply, Chat can preview the lines visible in its terminal.
 Line breaks and formatting may change when Claude saves the original Markdown.
@@ -227,20 +231,22 @@ the extension a pi-ask form stays in Terminal, and a pi pane on `herdr-core` sta
 runs pi under a home of its own: on Linux, install the pi extension there with
 `PI_CODING_AGENT_DIR=~/.gentle-shell/agent bun scripts/install-pi-integration.ts`.
 
-**Settings → Chat → Collapse work** controls how work appears on this device. **Off** shows
-commands as they run. **Commands only** folds commands, file reads and edits while keeping
-progress updates visible. **Commands & updates** folds those updates into the same row.
-Expand the row to read them in order. Chat only folds messages the agent identifies as progress.
-Ordinary replies stay visible, even between commands.
+While an agent works, Chat shows what it says and what it runs in turn. Once it is done, all of that but its
+last words folds into one row, **Worked** with the time it took. If you are reading further up as it ends, or have
+marked text there, the turn stays open until your next message. So does a turn that you stop. One in which you
+opened a step stays open after that too. A long answer that only one more step and a few closing words follow stays
+in sight beside those.
+Expand the row to read them in order. **Settings → Chat → Show thinking** sets whether the agent's
+reasoning is hidden, folded or expanded.
 
 **Settings → Chat → Show delegated tasks** lists the tasks an agent hands to other panes, and
-those it gets from them, above the message box on this device. It is off until you turn it on. The
-list opens the other pane, shows the worker's report and cancels a task. The tasks run the same
+those it gets from them, in the list at the message box on this device. It is off until you turn it on.
+The list opens the other pane and cancels a task. The tasks run the same
 either way, and a pane that waits for you still alerts you.
 
 Choose a model and reasoning level for each agent in **Settings → Models**. You can override
 them when creating a workspace, tab or worktree. Pick a model to see its available reasoning
-levels. Choose **Other model…** to enter a model ID, or type it directly if the agent has no
+levels. Choose **Custom** in the settings to enter a model ID, or type it there directly if the agent has no
 list. **Default** leaves the choice to the agent.
 
 To change a running session, open the model beside the message box when available. A check
@@ -249,35 +255,38 @@ on the left to see one provider or your favorites. Star a model to save it in th
 that PC and agent. The star has no effect on what the agent runs.
 
 A ring by the message box shows how much of the model's context the last request filled, with its
-token counts on a tap. A todo list the agent recorded folds into the turn's work block. The button
-by the message box lists background tasks (subagents, background commands, monitors and timers),
-with a count while some run, led by the pane's plan (Claude Code's `TaskCreate` / `TaskUpdate`, or
-Codex's `update_plan`) and its done count (`2/5`). A turn that ends while such work still runs reads
-**Background**, not Done, and the finish is alerted once, when that work's turn ends.
+token counts on a tap. Claude Code tells the size of its context only to a status line: on Linux and
+macOS the ring shows for a Claude that Ovis started while Claude Code has a status line of yours, or
+for any with **Read Claude's limits from its status line** on. A todo list the agent recorded folds
+into the turn's **Worked** row. The button by the message box lists background tasks (subagents,
+background commands, monitors and timers), with a count while some run, led by the pane's plan
+(Claude Code's `TaskCreate` / `TaskUpdate`, or Codex's `update_plan`) and its done count (`2/5`). A
+turn that ends while such work still runs reads **Background**, not Done, and the finish is alerted
+once, when that work's turn ends.
 
 ## Features
 
 | | |
 | --- | --- |
-| **Read the conversation** | Prompts and Markdown answers (links, code blocks, tables). Each turn's commands, edits and progress are folded into one "Worked for …" block. Copy an answer as Markdown or plain text. A picture opens in a full-screen viewer to zoom, pan, copy or download. Once you have sent four or more messages, a rail of dashes at the left jumps between them. |
-| **Follow the plan** | A supported todo-tool call folds into the turn's work block like any tool: it reads as the done count or the step it took, and opened, as the whole list by phase. |
+| **Read the conversation** | Prompts and Markdown answers (links, code blocks, tables). Each turn's commands, edits and progress are folded into one **Worked** row. Copy an answer as Markdown or plain text. A picture opens in a full-screen viewer to zoom, pan, copy or download. |
+| **Follow the plan** | A supported todo-tool call folds into the turn's **Worked** row like any tool. While the agent works, **Plan** at the message box says how many steps are done, and opened, lists them all. |
 | **Drop into the real terminal** | libghostty on the live pane: full-screen TUIs, raw keys and herdr's scrollback, shared with your own herdr TUI. Drag to select and it is copied on release, unless herdr's `[ui] copy_on_select` is off; Ctrl+C copies a selection instead of interrupting. In an OpenCode pane hold Shift (Option on a Mac) to select in Ovis rather than in OpenCode. **Quote in message**, shown while text is selected, adds the selection to that pane's chat draft. |
 | **Type a password** | When the last visible line is a familiar password, SSH passphrase or PIN request, both views show a **Password or PIN** field. It hides what you type, sends it straight to the terminal with Enter, and never keeps it in the message queue, drafts or chat history. **Cancel** sends Ctrl+C. It knows a narrow list of English prompts. |
-| **Search** | **Search conversation**, from the pane's menu or the command palette, finds a word in what you wrote and in the agent's answers. **More → Find in terminal** or Mod+Shift+F searches the terminal. On herdr-core it searches the output loaded on your device and moves only your view. On herdr TUI it moves the shared viewport. |
-| **Jump across PCs** | The command palette (Mod+Shift+K) searches all connected PCs at once by PC, workspace, branch, tab, pane title or agent kind, finds Settings pages and actions by related words (try `theme`), and browses folders from a path such as `~/`. |
-| **See each PC's load** | The status bar shows the selected PC's CPU, memory and fullest disk; click it for details. Turn it off in **Settings → PCs & devices → More settings → PC load in the status bar**. |
+| **Search** | **Search conversation**, from the pane's menu, finds a word in what you wrote and in the agent's answers. **More → Find in terminal** or Mod+Shift+F searches the terminal. On herdr-core it searches the output loaded on your device and moves only your view. On herdr TUI it moves the shared viewport. |
+| **Find a pane on any PC** | **Search Ovis**, atop the sidebar (Mod+Shift+K), narrows the list on all connected PCs at once by PC, workspace, branch, pull request, tab, folder, pane title or agent. **Settings** has a search of its own. |
+| **See each PC's load** | The status bar shows the selected PC's CPU, memory and fullest disk; click it for details. Turn it off in **Settings → PCs & devices → More → PC load in the status bar**. |
 | **Answer prompts** | Approval, question and plan menus become cards. Tap an option, or type its number in the composer. The server checks that the menu is still current before answering. |
 | **Compose** | `/` commands and `@` file mentions, any file or image up to 32 MB attached by path, and a draft per pane. [Send a follow-up](#send-a-follow-up) while the agent works. `/resume` opens **Earlier sessions…**. |
 | **Follow every agent** | Live Working / Needs you / Done / Ready / Background status for all panes, and alerts when an agent needs input, finishes, stops on an error or its terminal ends. A plain shell that ends alerts nobody. |
-| **Open what agents make** | A file path in an answer opens in a viewer (images, video, audio, PDF, text), or find it with **Browse files**, and download it to your phone. A link with `:line` or `#L12` opens at that line. |
-| **Edit a text file** | Off by default: turn on **Settings → Chat → File viewer → Edit text files** on this device. A UTF-8 text file under the pane's folder, up to 1 MB, then shows **Edit file**; **Save** asks once more, and writes nothing if the file changed on the PC since you opened it. Only a device that drives the PC can edit, never a file outside the pane's folder or in `.git`, and only on Linux and macOS PCs. |
-| **Keep a file per tab** | Off by default: turn on **Settings → Chat → Reopen files on return** on this device, and a file left open on a tab shows again when you come back to it. |
-| **See what changed** | **Browse files → Changes** lists what changed in the pane's git repository (the **Working tree**, what is **Staged**, or two **Commits**) with each file's diff, **Unified** or **Split**. The files a turn's edit tools changed open the same diff. It only reads. |
-| **Manage sessions** | Start an agent in a folder you type or pick with **Browse**, add a tab (as herdr's prefix+c), rename and reorder workspaces (drag a row; Alt+Up/Down on a focused one), and jump anywhere from the command palette. For Claude Code, New workspace and New tab have an **Ultracode** switch. |
+| **Open what agents make** | A file path in an answer opens in a viewer (images, video, audio, PDF, text), or find it under **Files**, which the pane's folder button opens, and download it to your phone. A link with `:line` or `#L12` opens at that line. |
+| **Edit a text file** | A UTF-8 text file below the pane's folder, up to 1 MB, has a pencil, **Edit**, in its header. **Save** writes nothing over a file that changed on the PC since you opened it: it asks which one shall stay. Only a device that drives the PC can edit, never a file outside the pane's folder or in `.git`. |
+| **Keep files open** | The files you open stand beside the pane as tabs, up to eight, in one row with their tools. **Show on its own below**, in the **More** menu, takes one out of the tabs to see two at once, and **Close all** is there too. Two fingers to the side on a trackpad lead to the next tab, unless what lies under them scrolls that way itself. **Reopen what was closed last** brings one back. A page there that takes the keyboard while you type gives it back at once; only while your mouse rests over a site you work on, and you have pressed no key for a moment, does it keep it, as if you had clicked in it. |
+| **See what changed** | **Files → Changes** lists what changed in the pane's git repository (the **Working tree**, what is **Staged**, two **Commits**, or the **Branch** against another one) with each file's diff, **One below the other** or **Side by side**. |
+| **Manage sessions** | Start an agent in a folder you type or pick with **Browse**, add a tab (as herdr's prefix+c), rename and reorder workspaces (drag a row; Alt+Up/Down on a focused one). |
 | **Start agents again after a restart** | A restart of the PC, herdr or herdr-core ends every agent. Ovis then says how many it stopped, with **Restore all**, **Choose…** and **Not now**. A restore starts the same agent new in its own pane and folder. It never reopens a conversation by itself: pick one with **Earlier sessions…**. |
-| **Work in a worktree** | A workspace row's **⋯** menu offers **New worktree**, which checks a branch out as a git worktree and opens it as a workspace, and **Open worktree…**. **Delete worktree checkout…** deletes the folder but keeps the branch; a checkout with unsaved changes asks a second time. |
-| **Watch your plan limits** | Beside the Settings gear, how much of each AI subscription signed in on the PC is left, or used. See [Subscription usage](#subscription-usage). |
-| **Make it yours** | English, Korean, Japanese or Simplified Chinese. Dark, light or system mode, with a dark theme and a light theme picked from Codex (the default), Amber, Charcoal, Catppuccin, Black and herdr's built-in themes, or imported from a [theme file](themes.md) of colors (a Base16 scheme works as it is); density, fonts and sizes, Enter behavior and thinking visibility. |
+| **Work in a worktree** | A workspace row's **⋯** menu offers **New worktree**, which checks a branch out as a git worktree and opens it as a workspace, named after its first message until you change the name (one made without a message takes the name of its first agent's conversation, unless you turn off **Settings → Appearance → Name worktrees after their conversation**), and **Open worktree…**. **Delete worktree checkout…** deletes the folder but keeps the branch; a checkout with unsaved changes asks a second time. |
+| **Watch your plan limits** | Beside the Settings gear, how much of each AI subscription signed in on your connected PCs is left, or used. See [Subscription usage](#subscription-usage). |
+| **Make it yours** | English, Korean, Japanese or Simplified Chinese. Dark, light or system mode, with a dark theme and a light theme picked from Codex (the default), Amber, Charcoal, Catppuccin and Tokyo Night, or imported from a [theme file](themes.md) of colors (a Base16 scheme works as it is); density, fonts and sizes, Enter behavior and thinking visibility. |
 
 ### Send a follow-up
 
@@ -291,25 +300,55 @@ check its queue in **Terminal** before you send the same message again.
 
 | Agent | Queue shortcut |
 | --- | --- |
-| Claude Code, Grok, Antigravity | Enter |
+| Claude Code, Grok, Antigravity, Gemini CLI | Enter |
 | Codex | Tab |
+| Devin CLI | Ctrl+Enter |
+| Kimi Code | Ctrl+Q |
 | Pi | Alt+Enter |
+| Gajae Code | Alt+Enter, on macOS and Windows Alt+Q (Option+Q) |
 | Oh My Pi | Ctrl+Q |
 | OpenCode 2 with a known session | Ctrl+X then Enter |
 | Hermes CLI | Tab or Enter, as indicated by the active prompt |
 
+Muse Code has no queue for later: Enter gives a message to the turn that runs, at its next step.
+
 Ovis keeps commands and other messages that need to wait above the input box.
 For example, a new message waits behind an earlier queued request on the same pane.
 Codex sessions that report a turn directly to Ovis can also wait for that turn to finish.
-Use **Send now** to send a waiting message immediately or **Discard** to remove it.
+Use **Cancel** to take a waiting message back into the input box.
 If the terminal asks a question or holds a draft, check it before sending again.
 
-Press **Alt+Enter** to hold one message in Ovis. To hold follow-ups by default, turn off
-**Settings → Chat → More settings → Send queued messages automatically**.
-**Ctrl+Enter** asks the agent to take a message immediately and can interrupt the current turn.
+Press **Alt+Enter** to hold one message in Ovis until you press **Send** on it, or **Discard**.
+Where Claude Code has not read a follow-up yet, **Read now** under it has the agent read it at once.
 With an empty input box, press **Stop** to stop the agent. With a draft, press **Escape**.
 
 See [Control an agent in an Ovis pane](sdk-sessions.md) for the SDK, CLI and MCP commands.
+
+### An agent in your own Chrome or Aside
+
+In the new screens an agent can work in your own Chrome, or on a Mac in [Aside](https://aside.com), with the sites
+you are signed in to. What is said of Chrome here is so of Aside too. That Chrome
+is on this PC, or on another computer that this PC reaches over SSH without a password. Each of them has to
+be a Mac or run Linux.
+
+1. Open **Settings → Browser → My browsers**, press **Connect**, and choose the browser and the computer. Ovis puts nothing on it.
+2. The Chrome there shows its store: add **Playwright Extension**, by Microsoft. Choose no tab in the window
+   that opens next, and press **Allow** in it.
+3. Tell an agent to do something "in my Chrome" or "in my Aside", and answer **Yes**. Ovis asks once for each conversation, or
+   once for each turn where it cannot tell the agent's conversations apart. After a restart of Ovis it asks
+   once more.
+
+The agent gets only the tabs that Ovis opened for it, in a window of their own: no other tab, no cookies, no
+files, and nothing but sites of the internet. What it does there is done as you: what a site lets you do without
+asking again, it lets the agent do. **Take over** gives you the page, and the agent sees nothing of it until you
+press **Give back**. In the settings, **Take back** ends it for one conversation, and the switch beside that
+browser disconnects it for all of them.
+
+An agent runs as you on its PC, so all this is a rule that Ovis keeps, not a lock: a program that runs there as you
+could get at that Chrome without Ovis, on the same PC or over the same SSH.
+
+Sign in to a site in that Chrome yourself before an agent works there. A password manager that opens its menu
+beside a field makes Chrome let go of the tab, and the page ends in Ovis.
 
 ## Subscription usage
 
@@ -324,15 +363,17 @@ The strip beside the **Settings** gear shows the plan limits of the AI tools sig
 | Grok | Every account in `~/.grok/auth.json` |
 | Antigravity | None: its own CLI gives its Gemini and other-model quota (`agy usage --json` on 1.5.22 or later, `agy --print /usage` on earlier versions). Its sign-in is never read, as [Antigravity's terms](https://antigravity.google/docs/faq) let only its own CLI use it. The email the CLI prints for `agy login --status` (1.6.1 or later); an earlier CLI's account is not named |
 | OpenCode | OpenCode Go: the `opencode-go` key, else the `opencode` key, and the active console sign-in (`opencode auth login`'s device or browser flow), from `opencode.db` (`~/.local/share/opencode/opencode.db`, or where `XDG_DATA_HOME` and `OPENCODE_DB` put it). An active key takes precedence over the console sign-in; an imported key does not hide it. With no OpenCode 2 store, keys come from `~/.local/share/opencode/auth.json` (`opencode/auth.json` under `XDG_DATA_HOME` when set). If there is no stored key or usable console sign-in, `OPENCODE_API_KEY` can supply the rolling, weekly and monthly limits. A key without Go is left out; a console sign-in without Go is listed without limits |
+| Devin | Devin CLI: `credentials.toml` in `~/.local/share/devin` (or under `XDG_DATA_HOME`; `%APPDATA%\devin` on Windows): its daily and weekly quota and what is left of its extra usage. The email of its account |
+| Kimi | Kimi Code: `credentials/kimi-code.json` in `~/.kimi-code` (or the directory `KIMI_CODE_HOME` names), or the global region's `kimi-code-env-*.json` beside it. A sign-in the CLI scoped to another API base (`KIMI_CODE_BASE_URL`) is not read. The nickname or email from the account's profile |
 
 Only providers with a sign-in, or with another tool's record of one (below), are shown, each account named by its email (a login for Copilot). Where each sign-in lives and which endpoint states its limits follows [OpenUsage](https://github.com/robinebers/openusage).
 
 - **Read only.** The server never refreshes a token: Claude, Codex, Cursor and Grok rotate refresh tokens, and a refresh the tool did not make would sign it out. An expired or refused sign-in says so; using the tool once may renew it, and otherwise sign in again (**Sign in again** for Claude and Codex).
-- **Accounts used through another tool.** Ovis never reads another tool's sign-in. Where **Oh My Pi** keeps its own record of Claude's limits in its `agent.db`, Ovis shows that record, marked **Recorded by Oh My Pi** with how long ago.
+- **Accounts used through another tool.** Ovis never reads another tool's sign-in. Where **Oh My Pi** keeps its own record of Claude's limits in its `agent.db`, Ovis shows that record.
 - **Asked only while someone looks.** Nothing runs in the background, and the server asks a provider at most every five minutes.
-- **Yours to arrange.** **Settings → Agents** lists each coding agent on the PC with its version, its sign-in and, opened, its accounts; **Settings → Permissions** and **Settings → Models** set how New workspace starts each agent. An agent that another agent or a script starts through `ovis sdk` uses the saved permission too. Within each provider you order the accounts and hide any, and **Plan limits** picks the limit the strip shows.
-- **Add an account.** **Other accounts → Add account** signs in to Claude, Codex, Cursor, GitHub Copilot, Grok, Antigravity or OpenCode in a new terminal tab, or connects a CLIProxyAPI **Hub** by its URL and server-saved management key. For Claude Code and Codex a dialog shows the sign-in page to open (only on the provider's own address) and takes the code Claude's page shows, which Ovis types into the login and keeps nowhere.
-- **The server's PC only.** Remote PCs are not included.
+- **Yours to arrange.** **Settings → Agents** lists each coding agent on the PC with its version and its sign-in; **Settings → Permissions** and **Settings → Models** set how New workspace starts each agent. An agent that another agent or a script starts through `ovis sdk` uses the saved permission too. Under **Settings → Usage → Accounts** you order the accounts within each provider and hide any, and **Plan limits** picks the limit the strip shows.
+- **Add an account.** **Settings → Usage → Other accounts → Add account** signs in to another Claude Code or Codex account: a dialog shows the sign-in page to open (only on the provider's own address) and takes the code Claude's page shows, which Ovis types into the login and keeps nowhere. **Hub**, under it, connects a CLIProxyAPI hub by its URL and server-saved management key. Other agents sign in from their row in **Settings → Agents** or in their own terminal.
+- **From one PC or all.** **Read usage from**, under **Settings → Usage → Plan limits**, takes all connected PCs together or a single one.
 - **Claude's limits from its own status line.** Where Anthropic's usage endpoint is refused (it
   answers 403 from some networks), turn on **Read Claude's limits from its status line** in
   Settings → Usage → Plan limits; nothing turns it on for you, though a Claude that Ovis starts keeps
@@ -351,14 +392,14 @@ A phone reaches the app on this PC in one of two ways. The **Ovis relay** needs 
 
 On an iPhone or iPad the app needs iOS 16.4 or later (Safari 16.4 or later on a Mac).
 
-**The iPhone and Android apps open on three tabs: Ovis relay, Tailscale and SSH.** **Ovis relay** holds the sign-in, one button for each sign-in the account service offers (GitHub, Google, Apple). There is nothing to create first: the first sign-in makes your account ([Through an account](#through-an-account)). **Tailscale** takes the PC's Tailscale address and offers **Scan a QR code** (the one on the PC's screen) where the app can scan. **SSH** takes `user@host` for the app's own SSH setup, and **Add by address** a PC's `https://` address.
+**The iPhone and Android apps, and `app.ovis.sh`, open on one page.** **Your PCs** lists the PCs this device knows, each with **On** or **Off** once that is known; before there is one, the page is **Connect a PC**. It has one button for each sign-in the account service offers (GitHub, Google, Apple), and **Address · Link** (**Add PC** once there is a PC), which takes a pairing link or a PC's `https://` address, its Tailscale one included; the apps also have **Scan QR** there. The apps also list PCs saved at a direct address, including Tailscale. In a browser, the list includes addresses you previously opened from this page. Choose **Your PCs** in the PC menu to return here. Where that page cannot be loaded, the apps show a page of their own, which takes an address, a QR code or an SSH login (`user@host`; it can also install Ovis on a Linux or macOS host, once you say so) and lists the PCs this phone saved. There is nothing to create first: the first sign-in makes your account ([Through an account](#through-an-account)).
 
 ### Android APK without Google Play
 
 Signed Android APKs built from `main` are published on the [android-nightly](https://github.com/ovis-sh/ovis/releases/tag/android-nightly) GitHub prerelease (`Ovis-android-nightly-<YYYYMMDD>-<commit>.apk` with its `.sha256` checksum):
 
 - **Installs beside the store app.** The APK uses package ID `sh.ovis.app.nightly` (**Ovis Nightly**), signed with a dedicated Nightly-only certificate (`SHA-256: 8c785c533cc4fd1593330726d19e9197542363edc9857858400b057a4eb62bdb`), so newer builds install over the previous signed Nightly without losing your paired PCs or app data.
-- **Updates itself.** When Ovis Nightly opens, it checks the android-nightly prerelease (at most every half hour), downloads a newer Nightly, checks its SHA-256 and offers to install it; **Settings → About** shows the running Nightly with **Check for updates** and **Restart to Update**. Android asks once to let Ovis Nightly install apps. **Settings → About → Get beta updates** (on by default) turns the check when the app opens off; Check for updates still works by hand. The store app never updates itself this way.
+- **Updates itself.** When Ovis Nightly opens, it checks the android-nightly prerelease (at most every half hour), downloads a newer Nightly, checks its SHA-256 and asks whether to install it: **Update** or **Later**. Android asks once to let Ovis Nightly install apps. The store app never updates itself this way.
 - **Obtainium.** To track updates in [Obtainium](https://obtainium.imranr.dev/) without depending on GitHub's recent-releases page limit, add the app with:
   - **App Source URL:** `https://github.com/ovis-sh/ovis/releases/expanded_assets/android-nightly`
   - **Override Source:** `HTML`
@@ -366,22 +407,22 @@ Signed Android APKs built from `main` are published on the [android-nightly](htt
   - **Version string extraction regular expression:** `Ovis-android-nightly-(\d{8}-[0-9a-f]{9})\.apk$`, with **Match group to use** set to `1`
 
   The app's version name (`1.0.12-nightly.5540`) does not match the version taken from the APK's name, so Obtainium turns off its version detection after the first install and tracks the version taken from the APK's name.
-- **Without Google Play Services.** Connecting over the Ovis relay, Tailscale, Wi-Fi and SSH works without Google Play Services. Push alerts don't: the app's alerts go through Firebase Cloud Messaging, which needs Google Play Services.
+- **Without Google Play Services.** Connecting over the Ovis relay, Tailscale and Wi-Fi works without Google Play Services. Push alerts don't: the app's alerts go through Firebase Cloud Messaging, which needs Google Play Services.
 
 ### Through the Ovis relay
 
-The Ovis relay lets your phone reach this PC from anywhere, with no Tailscale and nothing to set up on your network. It's off until you turn it on. While it's on, the PC and the phone each connect out to a relay that Ovis runs at `relay.ovis.sh`, which passes their traffic between them. Everything they send is end-to-end encrypted between the phone and the PC, so the relay can't read it. On a fresh install, the setup guide's **Connect your phone** offers it first: choose **Turn on the Ovis relay** and its QR code shows right there. **Use Tailscale or Wi-Fi instead**, under it, shows this page's own address and pairing QR code, or sends you to **Settings → PCs & devices** when the page is open on the PC itself.
+The Ovis relay lets your phone reach this PC from anywhere, with no Tailscale and nothing to set up on your network. It's off until you turn it on. While it's on, the PC and the phone each connect out to a relay that Ovis runs at `relay.ovis.sh`, which passes their traffic between them. Everything they send is end-to-end encrypted between the phone and the PC, so the relay can't read it.
 
 Step by step:
 
-1. On the PC, open **Settings → PCs & devices → Add a connection**, which opens on the **Ovis relay** tab. Signed out, it shows only the ways to sign in; signed in, choose **Add this PC to my account**, which turns the relay on too. Once the relay is online, choose **Phone QR code** on the same tab. It works for ten minutes, **New code** makes another, and it comes down when the dialog closes. A PC that is already in an Ovis account shows another QR code there: it opens this PC in the Ovis app (or at `app.ovis.sh`), which signs in to that account and then opens the PC, with nothing to approve ([Through an account](#through-an-account)). Where this PC uses no account service (`OVIS_ACCOUNT_SERVICE_URL=off`, or it cannot be reached), the QR code and **Copy link** show at once, and **New code** makes a new one. The relay's switch and **Reset relay identity** are also under **More settings** on that page.
-2. Scan the QR code with the phone's camera. With an account, sign in to the same account on the phone first, at `app.ovis.sh`; without one (this PC uses no account service), the phone signs in to nothing. Ovis opens in the phone's browser at `app.ovis.sh` and asks whether to pair with this PC: tap **Pair**. The QR code of this PC's own address (**Settings → Agents → Setup guide**) needs no account either: it opens this PC's own address on the phone.
+1. On the PC, open **Settings → PCs & devices → Connect**. Under **Connect device**, with **Relay** beside **Route**, press **Turn on**: once the relay is online, the QR code shows by itself, with its six digits under it. It works for ten minutes, **New QR** makes another, **Copy link** copies what it says, and it comes down when the dialog closes. **Tailscale** (or **Address** on a custom HTTPS hostname) beside **Route** shows a QR code of this PC's own address instead, or the steps to get one. Where the relay asks for an Ovis account, the dialog has **Sign in to Ovis**: sign in under **Settings → PCs & devices → Account** and press **Add this PC** there ([Through an account](#through-an-account)). The relay's switch is at the top of that page, under **Relay**, and **Reset relay identity** is under **More**.
+2. Scan the QR code with the phone's camera. With an account, sign in to the same account on the phone first, at `app.ovis.sh`; without one (this PC uses no account service), the phone signs in to nothing. Ovis opens in the phone's browser at `app.ovis.sh` and asks whether to connect this device to the PC: tap **Connect**. The QR code of this PC's own address (**Route → Tailscale**, or **Route → Address** on a custom HTTPS hostname, in the same dialog) needs no account either: it opens this PC's own address on the phone.
 3. Install it: in Safari, choose **Share → Add to Home Screen**; in Chrome, choose **Install app** or **Add to Home screen** from its menu. Then open the **⋯** menu at the top right and tap **Alerts** to get alerts on this phone. iPhone needs iOS 16.4+ and the home-screen app.
 
-If the relay cannot start, the switch stays off and shows **The relay did not start: …** with the
-reason. Fix the cause, then press **Try again**.
+If the relay cannot start, the dialog shows **Couldn't turn it on: …** with the
+reason. Fix the cause, then press **Retry**.
 
-The phone pairs once. It makes a key of its own for this PC, which never leaves the phone, and proves itself with it on every connection, so there's no token or password to type. The PC lists the phone under **PCs & devices**, marked **via relay**, and **Revoke** there removes it and closes its connections at once. Opened again later, the app connects by itself. Each PC is an app of its own: pair another PC from its own QR code, and `app.ovis.sh` lists every PC the phone is paired with.
+The phone pairs once. It makes a key of its own for this PC, which never leaves the phone, and proves itself with it on every connection, so there's no token or password to type. The PC lists the phone under **PCs & devices**, and the bin beside it, **Remove**, takes it off and closes its connections at once. Opened again later, the app connects by itself. Each PC is an app of its own: pair another PC from its own QR code, and `app.ovis.sh` lists every PC the phone is paired with.
 
 **On an iPhone or iPad, add it to the Home Screen to stay paired.** In a Safari tab, the phone's key for a PC can be cleared after a week without a visit, and the phone then has to pair again. The home-screen app keeps it, and the app reminds you of this in Safari.
 
@@ -403,7 +444,7 @@ Good to know:
 
 #### Which way the app connects
 
-When the iPhone and Android apps can reach this PC on the same Wi-Fi or over Tailscale, they connect to it directly, which is faster than the relay. This is **Direct connection** under **Settings → PCs & devices → More settings → Devices and access** (on by default; turn it off to keep every connection on the relay). While it and the relay are on, this PC also takes connections straight from the apps: on its home network addresses and, when Tailscale runs on it, on its Tailscale address. Each time the app opens the PC, it has three ways in:
+When the iPhone and Android apps can reach this PC on the same Wi-Fi or over Tailscale, they connect to it directly, which is faster than the relay. This is **Direct connection** under **Settings → PCs & devices → More → Devices and access** (on by default; turn it off to keep every connection on the relay). While it and the relay are on, this PC also takes connections straight from the apps: on its home network addresses and, when Tailscale runs on it, on its Tailscale address. Each time the app opens the PC, it has three ways in:
 
 - **Same Wi-Fi**: the PC's home network address.
 - **Tailscale**: the PC's Tailscale address, when the phone has Tailscale on.
@@ -411,9 +452,9 @@ When the iPhone and Android apps can reach this PC on the same Wi-Fi or over Tai
 
 The app tries both direct ways at once, opens the relay too when neither answers quickly, and keeps whichever connects first. A firewall that blocks the PC's direct port leaves it on the relay: **Direct connection** then says so, with the one command for the PC's system and **Copy**, to run on the PC. While the relay carries it, the app checks the direct addresses again now and then, such as when the phone joins another network, and moves back to one once nothing is under way. The PC tells the app these addresses inside the encrypted connection, so they follow the PC to another network. A browser, including the home-screen app from `app.ovis.sh`, always uses the relay.
 
-Nothing new is trusted. Only a device paired with this PC can sign in on those addresses, with the same key and the same end-to-end encryption, and a new phone pairs there only with the one-use code of the QR code this PC shows. The one **Direct connection** switch governs both the home network and the Tailscale address; off, this PC listens on neither. With it off, a phone app that saved the PC by its Tailscale or home address still lists that way under the arrow beside its row in **Your PCs** (**More ways to open** the PC). On an iPhone the app asks for Local Network access once; declining it keeps the app on the relay. On Windows the PC shows Windows' firewall prompt the first time; declining it leaves the relay as the only way in. [Direct on the same network](relay.md#direct-on-the-same-network) has the details.
+Nothing new is trusted. Only a device paired with this PC can sign in on those addresses, with the same key and the same end-to-end encryption, and a new phone pairs there only with the one-use code of the QR code this PC shows. The one **Direct connection** switch governs both the home network and the Tailscale address; off, this PC listens on neither. On an iPhone the app asks for Local Network access once; declining it keeps the app on the relay. On Windows the PC shows Windows' firewall prompt the first time; declining it leaves the relay as the only way in. [Direct on the same network](relay.md#direct-on-the-same-network) has the details.
 
-**How each device is connected.** **Settings → PCs & devices** says how a device paired through the relay reaches this PC right now while it is connected: **Same Wi-Fi, direct**, **Tailscale, direct**, **Seoul relay** or **Through the relay**, with its round trip in milliseconds once one was measured. A device that is not connected shows when it was last seen. **Check now** measures them all again. On the phone, **Your PCs** shows the same line for each saved PC, with **Check now** above the list, and the header of the app always says how this device reaches Ovis.
+**How each device is connected.** **Settings → PCs & devices** says how each paired device reaches this PC while it is connected: **Connected to this PC now** with **Same network**, **Tailscale** or **Relay**, and its round trip in milliseconds once one was measured. A device that is not connected shows when it was last seen. **Check now** measures them all again.
 
 #### Running your own relay
 
@@ -423,7 +464,7 @@ The relay is part of this repository ([`apps/relay/`](../apps/relay/README.md)) 
 bun apps/relay/bun.ts --port 8787 --hostname 127.0.0.1
 ```
 
-It listens on plain HTTP, so put it behind a TLS proxy (Caddy, nginx, `tailscale serve`): the PC and phones connect to it only over `wss://`. Then set `OVIS_RELAY_URL` on the PC to its `wss://` address (see [Configuration](#configuration)) and restart Ovis. Out of the box it takes 120 new connections a minute from one address and 600 in all; behind a proxy every connection comes from the proxy's address, so raise those limits for it ([the relay's limits](relay.md#operations)). The app at `app.ovis.sh` works with it as is, since it connects to whichever relay the QR code names. A phone keeps the relay it paired through, so on a phone paired before the change, choose **Forget this PC** in the app's Settings and scan a new QR code, then revoke its old entry under **PCs & devices** on the PC. [apps/relay/README.md](../apps/relay/README.md#running-your-own) also covers running the relay as a Cloudflare Worker on your own account.
+It listens on plain HTTP, so put it behind a TLS proxy (Caddy, nginx, `tailscale serve`): the PC and phones connect to it only over `wss://`. Then set `OVIS_RELAY_URL` on the PC to its `wss://` address (see [Configuration](#configuration)) and restart Ovis. Out of the box it takes 120 new connections a minute from one address and 600 in all; behind a proxy every connection comes from the proxy's address, so raise those limits for it ([the relay's limits](relay.md#operations)). The app at `app.ovis.sh` works with it as is, since it connects to whichever relay the QR code names. A phone keeps the relay it paired through, so on a phone paired before the change, choose **Forget** in the **⋯** menu of the PC under **Your PCs** and scan a new QR code, then remove its old entry under **PCs & devices** on the PC. [apps/relay/README.md](../apps/relay/README.md#running-your-own) also covers running the relay as a Cloudflare Worker on your own account.
 
 To stop trusting `app.ovis.sh` too, host the app yourself. `bun run build:shell` builds it into `dist-shell/`. Serve that folder over HTTPS from a host that follows its `_redirects` and `_headers` files, as Cloudflare Pages does (another host needs the same rewrites and headers), and set `OVIS_RELAY_APP_URL` on the PC to its address: the PC's QR codes then open your copy. Build it from the same release as the PC's Ovis.
 
@@ -431,23 +472,23 @@ To stop trusting `app.ovis.sh` too, host the app yourself. `bun run build:shell`
 
 Signing in links your devices once instead of pairing each phone with each PC. It's optional: a pairing code and the QR code of a PC's own address work with or without an account.
 
-1. Sign in with one of the sign-ins the account service offers (GitHub, Google, Apple): in the iPhone and Android apps, which open on it, on a PC's own page (**Settings → PCs & devices**), or on a phone at `app.ovis.sh`, which opens on **Connect a PC** with three tabs, **Ovis relay** (its sign-in, chosen first), **Tailscale** and **SSH**, so nothing asks for a sign-in first (a hosted app built with `OVIS_ACCOUNT_SERVICE_URL=off` opens on **Add a PC** instead). Once it has a PC, `app.ovis.sh` opens straight into the PC this device opened last; Back from it leads to the front page. There is nothing to create first: your first sign-in makes the account. **Your PCs** lists the PCs of your account and the ones this phone is already paired with.
-2. A phone already paired by QR code needs nothing more: the next time it opens each PC, it moves that pairing into the account by itself. Until then the PC's row says **Ready · not in the account yet**, since removing the phone through the account would not reach it.
+1. Sign in with one of the sign-ins the account service offers (GitHub, Google, Apple): on the first page of the iPhone and Android apps or of `app.ovis.sh`, or on a PC's own page (**Settings → PCs & devices → Account**). There is nothing to create first: your first sign-in makes the account. **Your PCs** lists the PCs of your account and the ones this phone is already paired with.
+2. A phone already paired by QR code needs nothing more: the next time it opens each PC, it moves that pairing into the account by itself. Until then removing the phone through the account does not reach that PC: remove it on the PC itself.
 3. That's all a new device needs: signing in to the account lets it open every PC of the account, with nothing to approve. A PC on an older Ovis may show a waiting line until it's updated; the app tries again by itself.
 
-**Signing in a PC.** A PC's own page (a browser at the PC's address) and a PC with no screen (`ovis login`, see [In a terminal](#in-a-terminal)) show one code, with a QR code that fills it in: open `account.ovis.sh/link` on any device, check the code, sign in and confirm. The page says which PC asked, its system and roughly where from ("Asked by Desk (Linux), near Seoul, South Korea"): continue only if you started it on your own PC just now. Signing in only lists the PC in your account; a device already in the account then asks **Add this PC to your account?**, and **Add** there adds it.
+**Signing in a PC.** A PC's own page (a browser at the PC's address) and a PC with no screen (`ovis login`, see [In a terminal](#in-a-terminal)) show one code: open `account.ovis.sh/link` on any device (**Open the sign-in page** leads there), check the code, sign in and confirm. The page says which PC asked, its system and roughly where from ("Asked by Desk (Linux), near Seoul, South Korea"): continue only if you started it on your own PC just now. Signing in only lists the PC in your account; a device already in the account then asks **Add this PC to your account?**, and **Add** there adds it.
 
-**Ways to sign in.** **Settings → PCs & devices → Manage account** lists your account's sign-in methods with their latest changes (when, what, and the number of the device that made it), the plan, its devices and PCs, and **Delete account** last. In the phone apps and at `app.ovis.sh`, **Add Google** (or **Add GitHub**, **Add Apple**) adds one on purpose, and **Remove** takes one away, except the one this device signed in with.
+**Ways to sign in.** **Settings → PCs & devices → Manage account** opens the account's page: its devices and PCs, **Ways to sign in** with **Recent changes**, and last **Sign out every device** and **Delete account**. In the phone apps and at `app.ovis.sh`, **Add Google** (or **Add GitHub**, **Add Apple**) adds a way on purpose, and **Remove** takes one away, except the one this device signed in with.
 
-**One email, one account.** Where the account service has this turned on, when you first sign in with a new method whose verified email already belongs to your Ovis account, Ovis adds the method to that account instead of making a second one. It doesn't for an account that already has that kind of method: that sign-in makes a separate account. Every device of the account is told. The device that signed in says **Signed in to the account made with GitHub** (with the masked email). A method you remove is never added by email again. If Ovis says it could not check your email, sign in again.
+**One email, one account.** Where the account service has this turned on, when you first sign in with a new method whose verified email already belongs to your Ovis account, Ovis adds the method to that account instead of making a second one. It doesn't for an account that already has that kind of method: that sign-in makes a separate account. Every device of the account is told. **Recent changes** says which way was added by email. A method you remove is never added by email again. If Ovis says it could not check your email, sign in again.
 
-**The account's other PCs.** **Manage account** lists every device and PC of the account. **Disconnect** on a device (a lost phone or browser) disconnects it from every PC of the account. A PC the account has not heard from for 15 minutes (reinstalled, given away, turned off) has **Remove**, which only takes it off the account's list: it revokes nothing, and a PC that is used again is listed again when a device of your account opens it. On a PC in the account, with the relay on, the **Ovis relay** tab of **Add a connection** is the signed-in line and the phone's QR code only: the account's PCs are in the sidebar ([Adding a PC](account.md#adding-a-pc)). To put another PC in the account, sign in on it with the same account.
+**The account's other PCs.** **Manage account** lists every device and PC of the account. **Remove** on a device (a lost phone or browser) takes it off every PC of the account: a PC that the app reaches closes its connections within seconds, another PC that is on within five minutes, and one that is off when it comes back. A PC that cannot reach the account service just then keeps the device's open connections until it can: where it must not wait, remove the device on that PC too. A pairing made with a code stays until you remove it on that PC. A PC the account has not heard from for 15 minutes (reinstalled, given away, turned off) has **Remove**, which only takes it off the account's list: it revokes nothing, and a PC that is used again is listed again when a device of your account opens it. The account's PCs are in the sidebar ([Adding a PC](account.md#adding-a-pc)). To put another PC in the account, sign in on it with the same account.
 
 In a browser or in a phone app, expand another PC of your account in the sidebar to open its workspaces directly over the relay with your signed-in device's key. Signing out closes those connections.
 
 When you switch apps or browser tabs, Ovis keeps healthy relay connections to those sidebar PCs for 15 seconds. If your phone suspends Ovis, it checks how long you were away when you return. It reopens the PCs you still have expanded or in use. Your terminals keep running on their PCs.
 
-Who gets into a PC is still decided by that PC alone, in **Settings → PCs & devices**, where **Revoke** always works. The account service at `account.ovis.sh` lists your PCs and carries signed messages between your devices; it can't read your sessions or add a device by itself ([how it works](account.md)). It keeps no email address, name or username: for a GitHub or Google sign-in only a keyed fingerprint of the verified address, so it can add a new sign-in method to the account that already has that email (above). [The privacy policy](https://ovis.sh/privacy/) says what it stores and for how long.
+Who gets into a PC is still decided by that PC alone, in **Settings → PCs & devices**, where **Remove** works for every device on the PC's own page; a device of the PC's account removes any other of that account there, one paired with a code only those added after it, and one that may only watch none. The account service at `account.ovis.sh` lists your PCs and carries signed messages between your devices; it can't read your sessions or add a device by itself ([how it works](account.md)). It keeps no email address, name or username: for a GitHub or Google sign-in only a keyed fingerprint of the verified address, so it can add a new sign-in method to the account that already has that email (above). [The privacy policy](https://ovis.sh/privacy/) says what it stores and for how long.
 
 #### A sign-in method that belongs to another account
 
@@ -474,10 +515,10 @@ An address that already serves the app is kept as it is. To move it to another p
 
 Only devices in your tailnet can open that address. Your own devices get in without a code as it is: `tailscale serve` states your login. If your own phone is asked to pair anyway, `OVIS_TAILSCALE_SERVE_ONLY=1` lets it in without a code on a tailnet one login owns, and only when nothing else, such as a public reverse proxy or tunnel, reaches this port (see [Access and safety](#access-and-safety)). Devices that belong to someone else pair with a six-digit code.
 
-**Settings → PCs & devices → Add a connection → Address** in the app does this step for you as far as it can: one press, or the exact command still to run. The setup guide (**Settings → Agents → Setup guide**) shows the address Tailscale already serves for this PC as a QR code.
+**Settings → PCs & devices → Connect** in the app does this step for you as far as it can: one press, or the exact command still to run. Once Tailscale serves this PC, the dialog shows its address as a QR code.
 
 1. Open the address.
-2. Install the app: in Safari, choose **Share → Add to Home Screen**; in Chrome, open **Settings → PCs & devices → More settings → This device** and choose **Install app**; when it shows steps instead of the button, follow them (Chrome's menu has **Install app** or **Add to Home screen**). Each PC installs as an app of its own: set `OVIS_APP_NAME` on each to tell them apart (see [Configuration](#configuration)).
+2. Install the app: in Safari, choose **Share → Add to Home Screen**; in Chrome, open **Settings → PCs & devices → More → This device** and choose **Install app**; when it shows steps instead of the button, follow them (Chrome's menu has **Install app** or **Add to Home screen**). Each PC installs as an app of its own: set `OVIS_APP_NAME` on each to tell them apart (see [Configuration](#configuration)).
 3. Open the **⋯** menu at the top right and tap **Alerts** to turn on alerts for that device. iPhone needs iOS 16.4+ and the home-screen app.
 
 To check alerts later, choose **Settings → Alerts → Send test**. The result tells you
@@ -522,12 +563,11 @@ On a phone:
   command. Check each ↵ in the preview, including one at the end, before tapping **Paste**.
   Ovis refuses a direct paste in this case if the text also contains tabs, other control characters
   or text direction controls. Open **Input line** to paste and edit the text before sending it.
-- To read output without typing, open the **Arrow pad** and tap the book icon for **Reading mode**.
-  You can still select text, copy and scroll through available history. A full-screen program that
-  needs wheel events to scroll will stay in place. Tap **Exit reading mode** to type again.
+- To read output without the keyboard coming up, turn on **Settings → Terminal → Don't open the
+  keyboard when tapping the terminal**. The keyboard button then opens it when you want to type.
 - Dragging the terminal scrolls the real herdr pane; a quick flick keeps scrolling. **Wheel scroll speed**
   in Settings → Terminal changes the mouse wheel and trackpad only.
-- **Settings → PCs & devices → More settings → This device → Keep screen on** keeps the screen awake while a terminal or chat
+- **Settings → PCs & devices → More → This device → Keep screen on** keeps the screen awake while a terminal or chat
   pane is open. It is off by default and needs HTTPS or localhost.
 - A font named in **Settings → Terminal → Terminal font**, **Chat → Chat font** or the custom
   interface font only draws where it is installed, and a phone has none of your PC's fonts. To
@@ -549,23 +589,33 @@ The running server sends the alerts. Keep it running, and keep `OVIS_STATE_DIR` 
 
 ## Remote PCs
 
-The PCs of your Ovis account are in the sidebar of every device signed in to it, open over the relay ([Through an account](#through-an-account)). To add a PC that has its own address, open **Settings → PCs & devices**, choose **Add a connection** and its **Address** tab (the command palette's **Add PC** does it too). The PC's workspaces then join the sidebar, and chat, files, terminal input and alerts all follow the PC you pick.
+The PCs of your Ovis account are in the sidebar of every device signed in to it, open over the relay ([Through an account](#through-an-account)). To add a PC that has its own address, open **Settings → PCs & devices**, press **Add** beside **Other PCs**. The PC's workspaces then join the sidebar, and chat, files, terminal input and alerts all follow the PC you pick.
 
-**Settings → PCs & devices → Add a connection** has two tabs:
+**Settings → PCs & devices → Connect** has two tabs:
 
-- **Ovis relay** signs this PC in to your Ovis account (**Sign in to Ovis** opens `account.ovis.sh/link` with the code filled in) and shows the **Phone QR code** for the phone's Ovis app, which works from anywhere; a PC already in an account shows a QR code that opens this PC in the Ovis app instead. A phone or tablet is shown no QR code, since it cannot scan its own screen. With no account service on this PC, no sign-in is asked.
-- **Address** takes another PC's Ovis by its `https://` address, such as the one `tailscale serve` gives it: on that PC, open **Settings → PCs & devices → Pair with a code** (on the **Ovis relay** tab, or under **Address** where that PC has no relay) and type the six-digit code it shows. When Tailscale is one step from giving the phone an address to this PC, that step is at the top of the tab, each one press: **Get Tailscale**, **Open Tailscale**, or **Open with Tailscale**, which runs `tailscale serve` for this PC. Only when Tailscale refuses the serve (on Linux, a user that is not Tailscale's operator) does it show the command to run once, with `sudo tailscale set --operator=$USER`. The phone needs the Tailscale app on too.
+- **Connect device** pairs a phone or another device with this PC: through the Ovis relay, from anywhere, or at this PC's own address, whichever **Route** says, with a QR code and the six digits it carries. When Tailscale is one step from giving the phone an address to this PC, that step is there, each one press: **Get Tailscale**, **Open Tailscale**, or **Open with Tailscale**, which runs `tailscale serve` for this PC. Only when Tailscale refuses the serve (on Linux, a user that is not Tailscale's operator) does it show the command to run once, with `sudo tailscale set --operator=$USER`. The phone needs the Tailscale app on too.
+- **Add PC** lists the PCs of your own Tailscale login that are not here yet, each added by one press, and takes another PC's Ovis by its `https://` address, such as the one `tailscale serve` gives it: on that PC, open **Settings → PCs & devices → Connect** and type the six digits under **Code** here. Leave the code empty for a PC that [lets this one in by its Tailscale login](#access-and-safety): both PCs signed in to Tailscale as you, no `OVIS_TOKEN` on that PC, and its full `https://<pc>.<tailnet>.ts.net` address. Any other PC, and one on an older Ovis, asks for its code. **SSH** beside **Route** adds a PC that this one signs in to with SSH, by `user@host`, `host:port` or a name from this PC's SSH config, or by one press from the list of the PCs this one knows. There is no code to type ([Over SSH](#over-ssh)).
 
-A PC added by its address runs its own Ovis, and its sessions, files and settings stay there. When a newer release is out for it, its row here offers the update. With Ovis on herdr-core, the machines that core reaches join the sidebar too, with nothing of Ovis installed on them ([Herdr app terminals](#herdr-app-terminals)).
+A PC added by its address or over SSH runs its own Ovis, and its sessions, files and settings stay there. When a newer release is out for it, its row here offers the update. With Ovis on herdr-core, the machines that core reaches join the sidebar too, with nothing of Ovis installed on them ([Herdr app terminals](#herdr-app-terminals)).
+
+### Over SSH
+
+Ovis signs in with this PC's own `ssh`, as the account the server runs as, with its config, keys and agent. On the other PC it finds your Ovis, starts it if it is installed and not running, and pairs with it. If there is none, it says so, and **Install Ovis there** runs the official installer for your account on that PC. That PC needs no Tailscale, no open port and no relay, only an SSH server. Both PCs run Linux or macOS.
+
+- **It never asks for a password.** Sign-in is by key. Where the other PC takes none of yours, or this PC has not seen its host key yet, **Add PC** shows the command to run once in a terminal on this PC (`ssh-copy-id`, `ssh`), and you check the fingerprint there. Where Tailscale SSH wants a login approved, it shows the link.
+- **The other PC lists this one as a paired device** and can revoke it under **Settings → PCs & devices**.
+- **The connection is a private socket on this PC,** not a port, so other accounts here cannot use it.
+- **It comes back by itself** when the connection drops or Ovis restarts, but does not start an Ovis you stopped there: **Try again** on its row does. After a refused key or an unknown host key it waits ten minutes before it tries again.
+- `OVIS_SSH` names another `ssh` than the one on the server's `PATH`.
 
 ## Access and safety
 
 Anyone who can reach the server can type into your terminals, so what matters is who gets in. It listens on `127.0.0.1` by default, which means only this computer. With no token set, a browser here opens it with nothing at a local name (`localhost`, a `*.localhost` name, a `127.x` address, `[::1]`); under another name, such as the PC's hostname, it is asked to pair (see below). From anywhere else, a request gets in in one of four ways:
 
 - **It is you, says Tailscale.** `tailscale serve` states the requesting device's Tailscale login in a header it strips from anything incoming. A login that matches this PC's own gets in at this PC's full tailnet name (`<pc>.<tailnet>.ts.net`) or its `100.x` address; under another name (a short MagicDNS name, a domain of your own), that device is asked to pair. Another login is refused, and a tagged device (one with no person's login) needs pairing. With `OVIS_TAILSCALE_SERVE_ONLY=1`, which says `tailscale serve` is the only way in, a serve request that states no login is the owner's too, but only while `tailscale status` on this PC lists one login on every node it sees and no tagged node. Where this PC's own Tailscale node is tagged, it has no login of its own: every device pairs, or you name your login in `OVIS_TAILSCALE_OWNER`.
-- **It is a paired device.** **Settings → PCs & devices**, on the PC (or on a device already paired), shows a six-digit code that lives ten minutes and a QR code that carries it; on a headless PC, `ovis pair` prints the same ([In a terminal](#in-a-terminal)). The other device enters it once and keeps its own credential in an HttpOnly cookie; the list shows it, and **Revoke** immediately closes its connections and refuses its requests. A script or CLI pairs with `POST /api/devices/pair` and `{"code": "<code>", "label": "<name>"}` (with `X-Herdr-Machine: 1`, `Content-Type: application/json` and `Accept: application/json`), gets its credential back as `{"token": "..."}`, and sends `Authorization: Device <token>` with every request, revocable by itself like any paired device.
+- **It is a paired device.** **Settings → PCs & devices**, on the PC (or on a device already paired), shows under **Connect** a six-digit code that lives ten minutes and a QR code that carries it; on a headless PC, `ovis pair` prints the same ([In a terminal](#in-a-terminal)). The other device enters it once and keeps its own credential in an HttpOnly cookie; the list shows it, and **Remove** immediately closes its connections and refuses its requests. A script or CLI pairs with `POST /api/devices/pair` and `{"code": "<code>", "label": "<name>"}` (with `X-Herdr-Machine: 1`, `Content-Type: application/json` and `Accept: application/json`), gets its credential back as `{"token": "..."}`, and sends `Authorization: Device <token>` with every request, revocable by itself like any paired device.
 - **It holds the token.** `OVIS_TOKEN`, for scripts and proxies, as a cookie after sign-in or as `Authorization: Bearer <token>`. When a token is set, everything else needs it, this computer and your own Tailscale login included: enter it once on each device, and that browser stays signed in for a year. A paired device still gets in without it.
-- **It comes through the Ovis relay from a phone paired there.** The relay is off by default ([Through the Ovis relay](#through-the-ovis-relay)). A phone pairs once by scanning the relay's QR code under **Settings → PCs & devices**, which gives it a key of its own for this PC, and proves itself with that key on every connection. Through the relay only that key counts, never the token, a device cookie or a Tailscale login. **Revoke** closes its connections at once, as for any paired device.
+- **It comes through the Ovis relay from a phone paired there.** The relay is off by default ([Through the Ovis relay](#through-the-ovis-relay)). A phone pairs once by scanning the relay's QR code under **Settings → PCs & devices**, which gives it a key of its own for this PC, and proves itself with that key on every connection. Through the relay only that key counts, never the token, a device cookie or a Tailscale login. **Remove** closes its connections at once, as for any paired device.
 
 | How you reach it | What gets you in |
 | --- | --- |
@@ -698,17 +748,17 @@ Unlike the Caddy and nginx examples, Cloudflare passes on a `Tailscale-User-Logi
 
 Cloudflare Access can put its sign-in in front of that hostname, but it adds no `Authorization` header to the requests it lets through, so keep the app's own gate on behind it: each device signs in to Access, then enters the token once or is paired from **Settings → PCs & devices**. A script reaches the app through Access with an Access [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), allowed by a **Service Auth** policy, in its `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, plus `Authorization: Bearer <your token>` for the app. The Android app cannot get past the Access sign-in ([#2008](https://github.com/ovis-sh/ovis/issues/2008)): open the address in the phone's browser instead.
 
-**Sign out of this PC** in Settings → PCs & devices → More settings → Devices and access clears, after asking once, this browser's token and device cookies; terminal sessions and agents keep running. Sign out is not offered when a proxy sends the token in the `Authorization` header (sign out at the proxy), or for automatic local or Tailscale access.
+**Sign out of this PC** in Settings → PCs & devices → More → Devices and access clears, after asking once, this browser's token and device cookies; terminal sessions and agents keep running. Sign out is not offered when a proxy sends the token in the `Authorization` header (sign out at the proxy), or for automatic local or Tailscale access.
 
 If `devices.json` under `OVIS_STATE_DIR` (default `~/.config/ovis`) is corrupt or unreadable, the server keeps unrecognized external clients out and preserves the file. Local access and the owner's trusted Tailscale login without a configured token, and a valid token, still work. Settings → PCs & devices and the server log explain the error. Restore a valid registry from backup or fix its permissions, then restart; pairing and device changes remain disabled until it is repaired. Phones paired through the relay cannot connect meanwhile; they keep their keys and connect again after the repair.
 
 The same holds when `devices.json` is gone from a PC that has paired devices before: Ovis does not take that PC for a new one. This works once Ovis has noted that the PC keeps a list, which it does when it writes the list or starts with one; a list lost before an update to the first Ovis that keeps this note still reads as a new PC. Put the file back from a backup and restart. If there is no backup, pair a device again at the PC itself, in its own window or with `ovis pair`, or add the PC to your account if it is in none: either starts a new, empty list, and every device paired before has to be paired again. A PC in an account stays in it.
 
-If a device could not be removed because the disk took no write, it is locked out all the same and stays in the list. No device can connect until the removal is saved; press **Revoke** again at the PC once the disk has room. For a browser paired without the relay, whose cookie is all it has, this holds until Ovis restarts: it is then back in the list and gets in again, so revoke it once more.
+If a device could not be removed because the disk took no write, it is locked out all the same and stays in the list. No device can connect until the removal is saved; press **Remove** again at the PC once the disk has room. For a browser paired without the relay, whose cookie is all it has, this holds until Ovis restarts: it is then back in the list and gets in again, so remove it once more.
 
 Nothing is typed without you:
 - Input typed while disconnected waits as a draft for you to send or discard.
-- A follow-up already in the agent's queue stays there when you disconnect. Ovis can also deliver a follow-up in its own queue after checking your access and the original session. If a message comes back marked **Not confirmed**, check the terminal before you send it again. Held messages wait for **Send now** or **Discard**.
+- A follow-up already in the agent's queue stays there when you disconnect. Ovis can also deliver a follow-up in its own queue after checking your access and the original session. If a message comes back marked **Not confirmed**, check the terminal before you send it again. Held messages wait for **Send** or **Discard**.
 - A typed answer that picks an option of an approval, plan or menu waits for **Confirm**.
 
 Attaches and reconnects wait when another client holds the terminal. **Open here** on the waiting
@@ -746,14 +796,11 @@ passed over and why: set `OVIS_HC_BIN` to the `hc` you trust, or, for an install
 `~/.local/bin` that is group-writable, run `chmod g-w ~/.local/bin`.
 
 **Settings → Runtime** says which runtime this PC serves and, when the PC has the other one too,
-offers **Switch**, which saves the choice and restarts Ovis on it. Text left unsent in one
+offers **Use this**, then **Switch and restart**, which saves the choice and restarts Ovis on it. Text left unsent in one
 runtime's panes waits in **Recover unsent text**. A start that fails on the chosen runtime goes back
 to the previous one. Only a device that drives this PC can switch, and only under Ovis's own
 launcher (the one-line install or `bun run start`); when `OVIS_RUNTIME` is set, it decides. On Windows
 the automatic choice stays on herdr.
-
-On a phone using herdr, choose **Reading mode → Read a copy** to search, select and scroll
-up to 2,000 recent lines without moving another viewer. Use **Refresh** for newer output.
 See [what moves to herdr-core](runtime-move.md) before choosing a runtime.
 
 **Moving everything to herdr-core.** On a Linux or macOS PC where Ovis serves herdr's TUI through
@@ -780,11 +827,11 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
   with nothing else running in front of it. On Windows an argument the shell would change is
   refused before anything is typed, and where PowerShell's execution policy blocks scripts (the
   Windows default) an agent installed with npm fails to start, and the pane says why.
-  If Ovis created the pane but could not confirm a start or resume, choose **Open Terminal**
+  If Ovis created the pane but could not confirm a start or resume, choose **Open terminal**
   to check the program in that pane before trying again.
 - **Status and alerts:** Ovis uses the agent's reports and, where available, verified prompts
   and session activity. An agent without a known state stays visible under **Status unknown**
-  when grouped by state. Open Terminal to check on it.
+  when grouped by state. Open its terminal to check on it.
 - **Pins and read finishes** are shared with the Herdr app, through herdr-core's terminal labels.
 - **Terminal:** the terminal takes the size of the viewer that last typed in it or resized it, and
   the browser keeps the scrollback, 10 MB of it for each terminal unless Settings > Terminal >
@@ -827,12 +874,11 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_FRAME_ANCESTORS` | unset (`'none'`) | Whitespace-separated `https://` origins (no wildcards, paths or credentials) allowed to frame the app, for example an internal dashboard you control. Invalid values are logged and ignored, so the default `'none'` stays. The owner signed in through `tailscale serve` needs no cookie, so a listed origin frames a signed-in app for them: list only origins you trust as much as this PC |
 | `OVIS_TAILSCALE_OWNER` | this PC's Tailscale login | The Tailscale login that gets in through `tailscale serve` without pairing, at this PC's full tailnet name, its `100.x` address or a local name. Set it on a PC whose Tailscale node is tagged, which has no login of its own |
 | `OVIS_TAILSCALE_SERVE_ONLY` | unset (off) | `1` declares `tailscale serve` the only way anything reaches this port. Then the owner's own device gets in through serve without a code, on a tailnet one login owns with no tagged node. Enable it only when no public reverse proxy, tunnel or other forwarding server exposes this port: a visitor through one would otherwise get the owner's access. It also keeps the [Ovis relay](#through-the-ovis-relay) off |
-| `OVIS_TAILSCALE_HTTPS_PORT` | unset (first free of 443, 8443, 7317, 17317) | The HTTPS port the installer publishes the app on with `tailscale serve`, and the one **Settings → PCs & devices → Add a connection → Address** suggests. When another service already uses it, the installer stops and says so instead of taking another port |
+| `OVIS_TAILSCALE_HTTPS_PORT` | unset (first free of 443, 8443, 7317, 17317) | The HTTPS port the installer publishes the app on with `tailscale serve`, and the one Tailscale setup suggests under **Settings → PCs & devices → Connect → Add PC** (shown when setup is needed and no PCs are found, or via **Tailscale → Set up**). When another service already uses it, the installer stops and says so instead of taking another port |
 | `OVIS_RELAY_URL` | `wss://relay.ovis.sh` | The [Ovis relay](#through-the-ovis-relay) this PC connects to while the relay is on: a `wss://` address with no path, such as [your own](#running-your-own-relay). Unset, the PC chooses a [regional relay](relay.md#regional-relays) when one answers much faster, else `relay.ovis.sh`, and fails over to `relay.ovis.sh` if a regional relay becomes unreachable. Read when the server starts; a value that is not such an address keeps the server from starting |
 | `OVIS_RELAY_APP_URL` | `https://app.ovis.sh` | The address the relay's QR codes open on a phone: an `https://` address with no path. Set it when you [host the app yourself](#running-your-own-relay). A value that is not such an address keeps the server from starting |
 | `OVIS_STATE_DIR` | `~/.config/ovis` | Push keys, device subscriptions, PC registrations, update builds and the relay identity |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
-| `OVIS_NEW_FIRST` | unset (new screens) | Set `0` to open the earlier page at the root of this PC. The new screens at `/next` then do not open while the PC is off. It goes together with that page. |
 | `OVIS_UPDATE_CHANNEL` | unset (`stable`) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
 | `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly, and finish `$skill`, `/review`, `/rename`, `/goal`, `/status`, `/usage`, `/mcp` and `/skills` without the terminal. Codex's own remote control (`/rc`) is unavailable in these panes. |
 | `OVIS_CODEX_THREAD_ID` | unset (on) | Set to `0` before the first local Codex launch to skip [automatic thread ID setup](sdk-sessions.md#identify-a-local-codex-conversation). It leaves an ID already on the status line in place. |
@@ -841,6 +887,7 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_HERDR_BIN` | `herdr` | herdr executable used for terminal attach |
 | `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Set, it wins over Settings: see [Herdr app terminals](#herdr-app-terminals) |
+| `OVIS_SSH` | `ssh` | The OpenSSH client that reaches the PCs added over SSH ([Over SSH](#over-ssh)) |
 | `OVIS_HC_BIN` | found | The hc executable used with `OVIS_RUNTIME=herdr-core`, and the only one tried when set: one whose `--version` does not say `hc …` stops the server (see [Herdr app terminals](#herdr-app-terminals)). `HC_SESSION` and `HC_SOCKET` pick the core as for any hc command |
 | `OVIS_APP_NAME` | unset (`Ovis`) | The name the installed app has on a phone or computer, for example the PC's name, so each PC's app can be told apart. An app already installed takes the new name when the browser next updates it. Keep it short: a home screen cuts a long label |
 | `OVIS_PASTE_DIR` | `<pane cwd>/.ovis` | Where pasted and attached files are saved: an absolute path or `~/…`. Set it to keep them out of your projects; an agent may then ask before reading one. It covers the panes of this server's PC; a remote PC keeps the default |
@@ -849,13 +896,13 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 
 ## Updates
 
-The one-line install on Linux and macOS, and `bun run start`, look for a newer **release** 10 seconds after start and then every 5 minutes. A release is a `vX.Y.Z` tag ([changelog](../CHANGELOG.md)); commits between releases never reach installs. When a new version is out, a line under the header names it, and its **Update** button installs it and shows the install's steps; **Settings → About** has the same controls and the full error when an install fails. The release's notes are there too, under **What's new**, in the app's language, with **Show every change** opening that release's changelog. After the update and the reload, the line says which version now runs until you close it, and **Settings → About** keeps the notes under **What the last update brought**. To install releases without asking, set `OVIS_AUTO_UPDATE=1`.
+The one-line install on Linux and macOS, and `bun run start`, look for a newer **release** 10 seconds after start and then every 5 minutes. A release is a `vX.Y.Z` tag ([changelog](../CHANGELOG.md)); commits between releases never reach installs. When a new version is out, a note names it, and **What's new** in it opens **Settings → About**: **Full changelog** there says what the release brings, **Update and restart** installs it, and the row shows the install's steps and the full error when one fails. **Check for updates** looks at once. To install releases without asking, set `OVIS_AUTO_UPDATE=1`.
 
-An update is installed beside the running server, which keeps serving meanwhile: on Linux and macOS, the compiled server the one-line installer put in place downloads the new release's server and checks its signature, and a source install builds and typechecks the release in a private checkout. The new server must pass a health check, or the previous one comes back. herdr and your agents keep running, and a **Reload app** notice lets you save drafts before the new frontend loads.
+An update is installed beside the running server, which keeps serving meanwhile: on Linux and macOS, the compiled server the one-line installer put in place downloads the new release's server and checks its signature, and a source install builds and typechecks the release in a private checkout. The new server must pass a health check, or the previous one comes back. herdr and your agents keep running, and a page that is still the old version says so, with **Load again**.
 
 On Windows, the one-line install of the compiled server does not update itself: **Settings → About** says to run the installer again (`irm https://ovis.sh/install.ps1 | iex`), which stops the running server, puts the new release in its place and starts it.
 
-After a `git pull` and a build in the checkout the app runs from, reloading the page cannot bring the update in: the server keeps running its old code. The page says so in place of the **Reload app** notice and asks you to restart Ovis on the PC. On herdr-core, the one-line install restarts with `ovis stop`, then `ovis start`; on herdr, with its actions in herdr:
+After a `git pull` and a build in the checkout the app runs from, reloading the page cannot bring the update in: the server keeps running its old code. Restart Ovis on the PC. On herdr-core, the one-line install restarts with `ovis stop`, then `ovis start`; on herdr, with its actions in herdr:
 
 ```sh
 herdr plugin action invoke devswha.ovis.stop
@@ -867,6 +914,20 @@ herdr plugin action invoke devswha.ovis.start-windows
 From a checkout, stop `bun run start` and run it again.
 
 A source install updates only from a clean checkout: `main`, or the one the installer made. Local changes block an update, and they are never overwritten.
+
+### A PC that is too old to open
+
+When another PC in your list runs an Ovis that is too old for these screens, Ovis there is asked to update as soon as
+you open the list, and the PC opens once it is back. The list says **Updating Ovis there…** meanwhile; herdr and the agents
+there keep running. This happens only when all of this is so:
+
+- that PC updates itself (see above), and nothing blocks its update, such as local changes in its checkout;
+- the release it offers has the new screens, so 0.5.19 or older is not installed for this. A PC takes its releases from its
+  own channel: one on `stable` is never given a beta;
+- your device may update that PC. One that only watches never does.
+
+A PC that can be opened is not updated this way, even when it is behind. An update that failed is not begun again by itself:
+the list says so, and **Update Ovis** tries it once more.
 
 ### Beta builds
 
@@ -907,11 +968,11 @@ Once a UTC day on which the app, or a feature of it that needs no page, was used
 
 The same message counts Ovis's features, by the same kind of fixed names and ranges:
 
-- used in the app (`narrow` and `wide`), once the app did what was asked: the command palette, a shortcut of your own, a pin on an agent or workspace, a changed model, an agent installed, the agents' Ovis skill set up, a message to Letta or DeepSeek, an agent's question card answered, a subagent opened, the browser an agent drives taken over, earlier sessions opened or resumed, stopped agents restored, a pull request merged, a worktree created, opened or removed, a workspace started from a Git address, a herdr plugin's action, two commits compared, a jump in the conversation's minimap, the status bar's waiting button, a sent line picked again, this device's speed copied, a move to herdr-core started, herdr's focus followed, an alert inside the open app tapped, a pane put beside one of another tab, project or PC, an HTML file drawn as a page, a conversation searched, and the setup guide finished;
+- used in the app (`narrow` and `wide`), once the app did what was asked: the command palette, a shortcut of your own, a pin on an agent or workspace, a changed model, an agent installed, the agents' Ovis skill set up, a message to Letta or DeepSeek, a subagent opened, the browser an agent drives taken over, earlier sessions opened or resumed, stopped agents restored, a pull request merged, a worktree created, opened or removed, a workspace started from a Git address, a herdr plugin's action, two commits compared, a jump in the conversation's minimap, the status bar's waiting button, a sent line picked again, this device's speed copied, a move to herdr-core started, herdr's focus followed, an alert inside the open app tapped, a pane put beside one of another tab, project or PC, an HTML file drawn as a page, a conversation searched, and the setup guide finished;
 - shown (the same list as above): the ones that show by themselves or only when there is something for them, such as an alert inside the open app, an agent's recap, a pull request's badge, the minimap, the status bar, a project's icon, pinned and locked agents, panes beside each other, or the notice about stopped agents;
-- `host`: what was done on this PC without a page, by agents, programs and the server itself, also on a day nobody opened the app: calls through `ovis sdk call`, another SDK program or an MCP tool (never the program's name or what it asked), tasks started, handed over and reported between agents, questions agents asked with a card, jobs they ran on another PC, pages agents opened and drove in the browser, connections over the home network's HTTPS and those of devices that may only watch, and the messages of yours that waited in Ovis's queue and how each ended (sent, withdrawn, stuck, or never known).
+- `host`: what was done on this PC without a page, by agents, programs and the server itself, also on a day nobody opened the app: calls through `ovis sdk call`, another SDK program or an MCP tool (never the program's name or what it asked), tasks started, handed over and reported between agents, jobs they ran on another PC, pages agents opened and drove in the browser, connections over the home network's HTTPS and those of devices that may only watch, and the messages of yours that waited in Ovis's queue and how each ended (sent, withdrawn, stuck, or never known).
 
-While the new Ovis screens stand beside the old ones, what is used on them is counted separately, in `next_narrow` and `next_wide`, by names from the same list. There, `_by_button` and `_by_header` also cover the same action taken from a menu (only Files has a `_by_menu` of its own), and a message, a stop or a change of model is counted once it has arrived. Switching between the two is counted as well, on the screens you arrive at: `to_next` (in `next_narrow` or `next_wide`) when the new screens open in a tab that last showed the old ones, and `to_today` (in `narrow` or `wide`) the other way round, which includes opening Settings from the new screens. Neither says why, or where in the app you were.
+While the new Ovis screens stand beside the old ones, what is used on them is counted separately, in `next_narrow` and `next_wide`, by names from the same list. There, `_by_button` and `_by_header` also cover the same action taken from a menu (only Files has a `_by_menu` of its own), and a message, a stop or a change of model is counted once it has arrived. Switching between the two is counted as well, on the screens you arrive at: `to_next` (in `next_narrow` or `next_wide`) when the new screens open in a tab that last showed the old ones, and `to_today` (in `narrow` or `wide`) the other way round. Neither says why, or where in the app you were.
 
 None of these say which agent, program, pane, project, repository or address it was, nor when.
 
@@ -923,7 +984,7 @@ The settings message says which settings were changed, and whether each was only
 - `opened`: on how many days the app was opened on such a device since then: fewer than 3, 3 to 6, or 7 or more;
 - `list`: which list of settings that version of the app counts, a number.
 
-The settings counted are listed in [`packages/protocol/telemetry-settings.ts`](../packages/protocol/telemetry-settings.ts), the few that are not, each with its reason, in [`apps/web/src/lib/settingsCounting.ts`](../apps/web/src/lib/settingsCounting.ts). To tell these states apart, the Ovis server keeps a small record on this PC, beside the random ID: for each browser or phone, under a random key that device makes for it, the settings it changed and the number of days they were used. That key, the number of devices and the exact numbers of days are never sent, and neither is the day or time of a change.
+The settings counted are listed in [`packages/protocol/telemetry-settings.ts`](../packages/protocol/telemetry-settings.ts). To tell these states apart, the Ovis server keeps a small record on this PC, beside the random ID: for each browser or phone, under a random key that device makes for it, the settings it changed and the number of days they were used. That key, the number of devices and the exact numbers of days are never sent, and neither is the day or time of a change.
 
 The `settings` snapshot is the last one a browser reported to this server, not a list of devices or a complete picture of a person. Before a browser reports, `settings` is `null`. The receiver ([`apps/telemetry/`](../apps/telemetry/README.md)) keeps the event fields, the day and the country the message came from (two letters, such as `KR`, worked out by its host from the connection), and never stores your IP address or anything finer than the country. The random install ID and settings can link events from an installation; they do not guarantee anonymity.
 
@@ -935,7 +996,7 @@ The `settings` snapshot is the last one a browser reported to this server, not a
 
 | Shortcut | Action |
 | --- | --- |
-| `Mod+Shift+K` | Command palette |
+| `Mod+Shift+K` | **Search Ovis**, atop the sidebar (**Command palette** in Settings → Shortcuts) |
 | `Mod+Shift+J` | Switch Chat / Terminal |
 | `Mod+Shift+E` | Focus the current pane's message box, terminal input line or terminal |
 | `Mod+Shift+PageUp` / `PageDown` | Scroll the current pane up / down, retaining one line |
@@ -964,9 +1025,9 @@ the Agents list's order (working and waiting agents, and resting ones when their
 across workspaces and PCs, and round at the ends; a folded or offline row, or one whose tab is zoomed
 onto another pane, is passed over. From a
 pane that is no agent (a shell) they go to the first or the last. With no Agents list shown
-(**Workspaces** alone, **Agents** list hidden in Settings, or the list folded) they follow pinned
+(hidden in Settings, or folded) they follow pinned
 agents first and then herdr's order. While you keep stepping, a finished agent that turns idle
-keeps its place in the tour until you pick another row or change the list's sort, grouping or filter.
+keeps its place in the tour until you pick another row or change the list's sort or grouping.
 
 **Settings → Shortcuts → Use herdr's prefix keys** (off by default) brings herdr's own prefix
 keys to the app: it reads `[keys]` in herdr's `config.toml` on the PC serving the page, and after
@@ -975,13 +1036,12 @@ workspace, sidebar, settings or picker action runs the same action here. The Set
 what it read; every other binding stays herdr's, and a key with no action behind it goes to the pane
 as typed, so the prefix pressed twice sends it.
 
-On a phone, use the header, the tab's ⋯ and the More menu for app actions; the command palette
-needs a wider screen or an external keyboard. The terminal key bar is configured under
+On a phone, use the header, the tab's ⋯ and the More menu for app actions. The terminal key bar is configured under
 **Settings → Terminal**. Plain PageUp/PageDown scroll the chat transcript, even while its message
 box is focused; in the terminal they belong to the running program. For an iPad keyboard without
 PageUp/PageDown, assign letters to **Scroll pane up** and **Scroll pane down**.
 
-On a desktop, Enter sends and Shift+Enter adds a line. On a touch screen, Return adds a line and the Send button sends the message, unless you turn off Settings → Chat → Composer → Return inserts a new line, which makes Return send. While the agent works, Ctrl+Enter sends the message now, as the queued row's ↑ Send now would, the same key Claude Code uses for this in its own input. On a desktop, turning off Enter sends switches sending to Mod+Enter. On a touch screen with a hardware keyboard, Mod+Enter sends while Return inserts a new line is on. This choice is saved per device.
+On a desktop, Enter sends and Shift+Enter adds a line. On a touch screen, Return adds a line and the Send button sends the message, unless you turn off Settings → Chat → Composer → Return inserts a new line, which makes Return send. On a desktop, turning off Enter sends switches sending to Mod+Enter. On a touch screen with a hardware keyboard, Mod+Enter sends while Return inserts a new line is on. This choice is saved per device.
 
 ## How it works
 
@@ -1004,7 +1064,7 @@ flowchart LR
   H --- A
   A -. writes .-> T
   S -. reads .-> T
-  S <-- HTTPS / WebSocket --> R
+  S <-- HTTPS / WebSocket, or SSH --> R
 ```
 
 A React client talks to a Bun HTTP/WebSocket server.
@@ -1046,7 +1106,7 @@ Session files stay on the PC running each agent, and their contents are sent to 
 
 Optional features can send data off the PC:
 - [Subscription usage](#subscription-usage), when enabled, sends each provider's credentials to that provider's usage endpoint.
-- Updates fetch releases over the network; the panes of a PC added by its address are reached at that address.
+- Updates fetch releases over the network; the panes of a PC added by its address are reached at that address, and those of one added over SSH through that connection.
 - Enabled push alerts go through the browser vendor's push service as encrypted notifications.
 - The [Ovis relay](#through-the-ovis-relay), while it's on, carries everything between a paired phone and this PC through `relay.ovis.sh`, end-to-end encrypted: the relay sees connection addresses, timing and sizes, down to the timing of keystrokes, but none of the content. The app on the phone comes from `app.ovis.sh`, which itself sees only requests for the app's files, whose path names the PC. You have to trust whoever serves that app, since it's the code that holds the phone's key and shows you the PC ([trust model](relay.md#trust-model)).
 
@@ -1071,13 +1131,11 @@ If the server can't supply a complete preview, Chat can show the visible reply a
 The preview can lose formatting or stop growing at 16 KiB. The saved answer replaces it in Chat.
 If the selected thread becomes unclear, Ovis stops the server preview.
 
-On Linux and macOS, Ovis adds `thread-id` to the built-in status line the first time you launch or resume local Codex through Ovis. This helps Chat find the full history when two conversations look the same or the identifying text has scrolled away. Anyone who can see the terminal can see the ID, including in Codex sessions outside Ovis.
+On Linux and macOS, Ovis adds `thread-id` to the built-in status line the first time you launch or resume local Codex through Ovis. When several panes share a Codex server, Chat uses the configured ID to open the active main thread directly, even if the messages are identical or have scrolled away. If Ovis cannot verify the ID during a switch, Chat shows terminal text until it can verify the new thread. Anyone who can see the terminal can see the ID, including in Codex sessions outside Ovis.
 
 You can remove the ID in `/statusline`. Ovis respects that choice. It also leaves a disabled status line or a custom provider alone. For a shorter marker, you can [choose the Ovis Chat status line](sdk-sessions.md#identify-a-local-codex-conversation).
 
 On Windows, Ovis finds the conversation by the file the pane's own Codex holds open. When panes share Codex's app-server daemon, that one process holds every file, so two panes of one folder need `thread-id` in `/statusline`.
-
-To read a specific conversation without switching the terminal, run `/status` in Codex and copy the ID on the **Session** tab. In Chat, choose **View Codex history by ID** in the fallback message or **Find in chat**. Paste the ID and choose **View messages**. The conversation must still be loaded in the local Codex store that pane uses. The viewer is read-only, supports earlier messages and refreshes on request. It is unavailable on watching devices or with a remote Codex app server.
 
 On local herdr-core, you can [enable a private Codex app server](#configuration) for new launches. Restart the Ovis host after changing the setting. Existing panes keep their original backend. A private server gives Chat direct access to turns and approvals but disables Codex's own `/rc` in that pane.
 </details>

@@ -1,0 +1,150 @@
+/* Unlayered: iOS before 15.4 knows no @layer and would drop all that stands in one. */
+@import "tailwindcss/preflight.css";
+@import "tailwindcss/utilities.css" source("./");
+@import "./themes.css";
+
+/* The names a class can use. The sizes and radii are those of the Ovis before this one, 14px its body; the colours are themes.css's. */
+@theme inline reference {
+  --spacing: .25rem;
+  --font-sans: var(--font-ui, "Ovis Sans", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif);
+  --font-mono: "Ovis Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Ovis Sans", monospace;
+  --text-2xs: calc(.6875rem * var(--ui)); --text-xs: calc(.75rem * var(--ui)); --text-sm: calc(.8125rem * var(--ui)); --text-base: calc(.875rem * var(--ui)); --text-chat: var(--chat-size); --text-lg: calc(1rem * var(--ui)); --text-title: calc(1.0625rem * var(--ui)); --text-field: max(16px, calc(1rem * var(--ui)));
+  --leading-tight: 1.25; --leading-normal: 1.5; --tracking-tight: -.01em;
+  --font-weight-normal: 400; --font-weight-medium: 500; --font-weight-semibold: 600; --font-weight-bold: 700;
+  --animate-spin: spin 1s linear infinite; --animate-billow: billow 1.8s steps(3) infinite;
+  --radius-xs: 4px; --radius-sm: 6px; --radius-md: 8px; --radius-lg: 12px; --radius-xl: 16px; --radius-2xl: 24px;
+  --shadow-card: var(--shadow-card); --shadow-menu: var(--shadow-menu); --shadow-drawer: var(--shadow-drawer); --shadow-edge: var(--shadow-edge); --shadow-sunk: var(--shadow-sunk); --shadow-control: var(--shadow-control); --shadow-thumb: var(--shadow-thumb); --shadow-dialog: var(--shadow-dialog);
+  --color-bg: var(--bg); --color-chrome: var(--chrome); --color-panel: var(--panel); --color-raised: var(--raised); --color-pop: var(--pop); --color-hover: var(--hover); --color-input: var(--input); --color-box: var(--box); --color-well: var(--well); --color-frame: var(--frame);
+  --color-line: var(--line); --color-line-strong: var(--line-strong); --color-edge: var(--edge); --color-track: var(--track); --color-hair: var(--hair); --color-hair-strong: var(--hair-strong);
+  --color-text: var(--text); --color-dim: var(--dim); --color-name: var(--name); --color-faint: var(--faint); --color-file: var(--file); --color-strong: var(--strong); --color-accent: var(--accent); --color-accent-soft: var(--accent-soft); --color-primary: var(--primary); --color-on-primary: var(--on-primary);
+  --color-working: var(--working); --color-behind: var(--behind); --color-blocked: var(--blocked); --color-done: var(--done); --color-notice: var(--notice); --color-working-soft: var(--working-soft); --color-blocked-soft: var(--blocked-soft); --color-done-soft: var(--done-soft); --color-notice-soft: var(--notice-soft); --color-merged: var(--merged); --color-merged-soft: var(--merged-soft);
+  --color-bubble: var(--bubble); --color-bubble-line: var(--bubble-line); --color-tab: var(--tab); --color-row: var(--row); --color-row-hover: var(--row-hover); --color-key: var(--key); --color-pill: var(--pill); --color-scrim: var(--scrim);
+  --color-code: var(--code); --color-code-word: var(--code-word);
+}
+/* what Tailwind says in a layer, for the iPhones that know neither @layer nor @property */
+@supports (-webkit-hyphens: none) and (not (margin-trim: block)) {
+  *, ::before, ::after { --tw-border-style: solid; --tw-content: ""; --tw-shadow: 0 0 #0000; --tw-inset-shadow: 0 0 #0000; --tw-ring-shadow: 0 0 #0000; --tw-inset-ring-shadow: 0 0 #0000; --tw-ring-offset-shadow: 0 0 #0000; }
+}
+/* two boxes beside each other from here on, as useNarrow has it */
+@custom-variant wide (@media (min-width: 769px));
+@custom-variant max-wide (@media (max-width: 768px));
+/* the settings are a sheet with one page at a time, as way.ts's NARROW has it */
+@custom-variant sheet (@media (max-width: 640px));
+/* what a finger presses is 44px, what a mouse does 34 */
+@custom-variant touch (@media (pointer: coarse));
+/* a box whose scroll bar takes the edge its rows keep free anyway, and is seen while a mouse is there */
+@utility scrolls {
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  &::-webkit-scrollbar { width: 8px; }
+  &::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 4px; background-clip: padding-box; }
+  &:hover::-webkit-scrollbar-thumb { background-color: var(--line-strong); }
+  @media (pointer: coarse) { padding-right: --spacing(2); }
+  @supports not selector(::-webkit-scrollbar) { scrollbar-width: thin; }
+  /* Safari keeps no place for a bar of its own width that is not there yet */
+  @supports selector(::-webkit-scrollbar) { overflow-y: scroll; }
+}
+/* what a search in the settings found, with its headings and nothing else */
+.finds :not([data-row], [data-row] *, :has([data-row], [data-found]), [data-found], [data-found] *, section > :is(h2, p), [data-page] > a, [data-page] > a *) { display: none; }
+.finds:not(:has([data-row], [data-found])) + p { display: block; }
+/* the edges a phone's own bars and corners take */
+@utility pt-safe { padding-top: var(--top); }
+@utility pl-safe { padding-left: env(safe-area-inset-left, 0px); }
+/* `--foot`: nothing, while a keyboard lies there */
+@utility pb-safe { padding-bottom: var(--foot, env(safe-area-inset-bottom, 0px)); }
+@utility px-safe-* { padding-right: calc(--spacing(--value(integer)) + env(safe-area-inset-right, 0px)); padding-left: calc(--spacing(--value(integer)) + env(safe-area-inset-left, 0px)); }
+
+@font-face { font-family: "Ovis Mono"; src: url("./fonts/JetBrainsMono-Regular.woff2") format("woff2"); font-display: swap; }
+
+/* how much larger than usual somebody wants the words of the app and of the chat (settings.ts), and how wide a chat may be: with its pane, between two ends */
+:root { --ui: 1; --chat: 1; --top: env(safe-area-inset-top, 0px); --chat-ui: var(--ui); --file-scale: var(--chat); --file-ui: var(--ui); --file-lead: 1; --chat-size: calc(.9375rem * var(--chat)); --chat-width: max(820px, min(60rem, 71.43%)); }
+@media (pointer: coarse), (max-width: 768px) { :root { --chat-size: calc(1rem * var(--chat)); } }
+[data-chat="narrow"] { --chat-width: 820px; }
+[data-chat="wide"] { --chat-width: 72rem; }
+[data-chat="full"] { --chat-width: 100%; }
+/* the installed app of a PC without its title bar: that stays free for the window's own buttons, and moves the window */
+@media (display-mode: window-controls-overlay) {
+  :root { --top: env(titlebar-area-height, 0px); }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--top); -webkit-app-region: drag; app-region: drag; }
+  /* over the whole window: there a drag moves the picture */
+  .still { -webkit-app-region: no-drag; app-region: no-drag; }
+}
+
+html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--text); font: calc(.875rem * var(--ui))/1.5 --theme(--font-sans);
+  word-break: keep-all; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent;
+  /* a Mac draws letters bolder without it, and a terminal's on a canvas are made to match these (packages/terminal/ghostty/webgl/atlas.ts) */
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+/* Korean breaks between words; Japanese and Chinese write none, and would break at a comma alone. A browser that knows Japanese phrases keeps those whole */
+html:is(:lang(ja), :lang(zh)) body { word-break: normal; line-break: strict; }
+html:lang(ja) body { word-break: auto-phrase; }
+/* what opens over the page, a menu or a sheet, stands after it and lies over all that is in it */
+#root { height: 100%; height: var(--height, 100dvh); isolation: isolate; }
+button { touch-action: manipulation; cursor: pointer; }
+/* a finger sees at once that it pressed something: what comes of it may take a second. The keys of a terminal say so themselves */
+@media (pointer: coarse) { :where(a[href], button, summary, label):active:where(:not(:disabled, [aria-disabled="true"], [data-key])) { opacity: .55; } }
+/* a finger that rests on one for half a second presses it, and marks no words, for which Safari would drop the press. A line that a document folds away is its text, with paths and links */
+@media (pointer: coarse) { button, [role="button"], summary:not(.meant > *) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
+[aria-disabled="true"], :disabled { cursor: default; }
+code, pre { font-family: --theme(--font-mono); font-variant-ligatures: none; }
+/* a finger that rests on a row asks for its menu, and marks or drags nothing */
+[data-menu]:not([data-menu^="pane:"]), [data-row] a { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+/* the page has a menu of its own for these (link-menu.tsx) */
+[data-links] .says a[href] { -webkit-touch-callout: none; }
+/* weighs nothing, so that a class can take it away */
+:where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a workspace that is drawn to another place in the list, where it still stands (screens/lift.ts) */
+li[data-drawn] { opacity: .4; }
+/* where what a mouse draws would go: into a workspace of the list. What the screen would show is lit there (tiles/show.ts) */
+:is([data-menu^="workspace:"], [data-tab])[data-onto] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* quieter than the browser's own blue, and the words in it stay as strong as they were */
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--strong); }
+::placeholder { color: var(--dim); opacity: 1; }
+/* with no layer of its own Safari draws a hint anew only where the words stood that were sent */
+textarea::placeholder { transform: translateZ(0); }
+[data-theme="light"] .for-dark, [data-theme="dark"] .for-light { display: none; }
+.mark svg, .kind svg { display: block; width: 100%; height: 100%; }
+/* the sign of what kind of file it is, as high as the words it stands before */
+.kind { display: inline-block; flex: none; width: 1.15em; height: 1.15em; vertical-align: -.2em; color: var(--dark); }
+[data-theme="light"] .kind { color: var(--light); }
+/* what takes two cells of a terminal does so here */
+.wide { display: inline-block; width: 2ch; text-align: center; }
+
+@keyframes spin { to { transform: rotate(1turn); } }
+/* What says that an agent works moves for hours: in steps, so that it draws a few times a second and not sixty. In a chat only
+   places move, which the browser does without the page. */
+@keyframes billow { 0%, 100% { transform: var(--at-0); } 25% { transform: var(--at-1); } 50% { transform: var(--at-2); } 75% { transform: var(--at-3); } }
+/* the ring of an agent at work, a moving picture that the build draws in the colour of each theme (turning.ts) */
+.turns { background: var(--ring) 0 0 / 100%; }
+/* and the point it has in "Earlier Ovis", which grows lighter and darker */
+.breathes { background: var(--breath) 0 0 / 100%; }
+/* a band of the ground goes over the words */
+.shines { position: relative; overflow: hidden; }
+.shines::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 36%, color-mix(in srgb, var(--panel) 72%, transparent) 50%, transparent 64%); transform: translateX(-100%); animation: shine 2.8s steps(24) infinite; }
+@keyframes shine { 60%, 100% { transform: translateX(100%); } }
+@media (forced-colors: active) { .shines::after { display: none; } }
+/* a face of a pane that the other one covers */
+.invisible *, .invisible ::after { animation-play-state: paused; }
+
+/* Whoever has a web page: the light at its edge stands still, and goes over it once as the page goes to another one. */
+.agent-edge { --tone: var(--working); border: 1px solid var(--tone); box-shadow: inset 0 0 18px -8px var(--tone); }
+/* one band, and a light one, so that the page under it does not go dark */
+.agent-sweep { --tone: var(--working); background: linear-gradient(100deg, transparent 34%, color-mix(in oklab, var(--tone) 55%, white) 50%, transparent 66%); }
+.agent-edge[data-to="person"], .agent-sweep[data-to="person"] { --tone: var(--blocked); }
+.agent-sweep[data-to="done"] { --tone: var(--done); }
+/* a ring of glass: the page under it is seen through its edge alone */
+.agent-glass { -webkit-mask: radial-gradient(closest-side, transparent 62%, #000 66%); mask: radial-gradient(closest-side, transparent 62%, #000 66%); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .9), inset 0 0 0 2.5px rgb(0 0 0 / .45), inset 0 6px 9px -4px #fff, inset 0 -7px 10px -5px rgb(0 0 0 / .5); }
+
+/* the note on top is black in every theme, as it was */
+.note { --bg: #000; --text: #f5f5f7; --strong: #fff; --dim: rgb(245 245 247 / .66); --raised: rgb(255 255 255 / .12); --hover: rgb(255 255 255 / .12); --key: rgb(255 255 255 / .12); --blocked: #ff8a80; --done: #9fd47a; --primary: #f5f5f7; --on-primary: #000; box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 12px 32px rgb(0 0 0 / .35); animation: note .3s cubic-bezier(.2, .9, .3, 1); }
+@keyframes note { from { opacity: 0; transform: translateY(-1rem) scale(.96); } }
+
+/* of whatever shows a file, also where no chat came first */
+.of-file { --ui: var(--file-ui); --chat: var(--file-scale); --chat-size: calc(.9375rem * var(--file-scale)); }
+@media (pointer: coarse), (max-width: 768px) { .of-file { --chat-size: calc(1rem * var(--file-scale)); } }
+/* What opens over the page comes out of its button. It is gone at once: a movement would keep the focus until its end. */
+.shadow-menu[data-open] { transform-origin: var(--transform-origin, center); animation: opens .12s ease-out; }
+@keyframes opens { from { opacity: 0; scale: .97; } }
+/* what goes round without an end would flicker instead; the ring is one picture then */
+@media (prefers-reduced-motion: reduce) { .breathes { background: var(--behind); } .turns { background: var(--working); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11' fill='none' stroke='%23000' stroke-width='2'%3E%3Ccircle cx='5.5' cy='5.5' r='4.5' opacity='.27'/%3E%3Cpath d='M2.318 2.318a4.5 4.5 0 0 1 6.364 0'/%3E%3C/svg%3E") 0 0 / 100%; } *, ::before, ::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; } }

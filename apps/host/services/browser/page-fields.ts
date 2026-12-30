@@ -3,8 +3,8 @@
  * own, which is in no picture of the page. So it is closed again, and what there is to choose from is told instead: their
  * own screen shows it, and the page gets what they choose there.
  */
+import { chooseScript, closeFieldScript, foundFrameScript, noteListsScript, openFieldScript, type Script, toldFieldScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { Chrome, Frames } from "./page-frames.ts";
-import { chooseScript, closeFieldScript, noteListsScript, openFieldScript, WORLD } from "./page-scripts.ts";
 
 export interface PagePick {
   /** a list, or the type of an `input` */
@@ -37,34 +37,31 @@ export function notesLists(chrome: Chrome, sessionId: string): void {
   void chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: noteListsScript, worldName: WORLD, runImmediately: true }, sessionId).catch(() => undefined);
 }
 
-/** What is open in the frame that has the keyboard, on a page of that size; null where nothing is. */
-export async function openField(frames: Frames, { width, height }: { width: number; height: number }, mac: boolean): Promise<OpenField | null> {
+/** What is open in the frame that has the keyboard, on a page of that size; null where nothing is, and where somebody looks `anew` by then: it may be what they opened, and stays open for them. */
+export async function openField(frames: Frames, { width, height }: { width: number; height: number }, mac: boolean, anew: () => boolean): Promise<OpenField | null> {
   const { chrome, page } = frames, whole = frames.session(page)!;
   let frameId = page, sessionId = whole, x = 0, y = 0, wide = 1, high = 1;
   for (;;) {
     const on = sessionId, { executionContextId: contextId } = await chrome.call("Page.createIsolatedWorld", { frameId, worldName: WORLD }, on);
-    const runs = async (expression: string, returnByValue = true): Promise<{ value?: unknown; objectId?: string } | null> => {
+    const runs = async (expression: Script, returnByValue = true): Promise<{ value?: unknown; objectId?: string } | null> => {
       const { result, exceptionDetails } = await chrome.call("Runtime.evaluate", { expression, contextId, returnByValue, userGesture: true }, on);
       return exceptionDetails === undefined ? result as { value?: unknown; objectId?: string } : null;
     };
     // a Chrome before 133 does not know what is open
     const field = (await runs(openFieldScript))?.value as PagePick | { x: number; y: number; wide: number; high: number } | null | undefined;
-    if (!field) return null;
+    if (!field || anew()) return null;
     x += field.x * wide;
     y += field.y * high;
     if ("kind" in field) {
-      if (!mac || field.kind !== "list") {
-        // the page hears of no key: what is open has the keyboard
-        await chrome.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, whole);
-        await runs(closeFieldScript);
-      }
+      // all that is done to the page, and to that field alone: they may press the next one right now
+      await runs(mac && field.kind === "list" ? toldFieldScript : closeFieldScript);
       const [left, right] = [part(x, width), part(x + field.width * wide, width)], [top, bottom] = [part(y, height), part(y + field.height * high, height)];
       const pick = { ...field, x: left, y: top, width: right - left, height: bottom - top };
       return { pick, choose: async (value) => { await runs(chooseScript(value)); } };
     }
     wide *= field.wide;
     high *= field.high;
-    const { node } = await chrome.call("DOM.describeNode", { objectId: (await runs("ovis.frame", false))?.objectId }, on);
+    const { node } = await chrome.call("DOM.describeNode", { objectId: (await runs(foundFrameScript, false))?.objectId }, on);
     ({ frameId } = node as { frameId: string });
     sessionId = frames.session(frameId) ?? on;
   }

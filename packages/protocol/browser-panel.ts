@@ -36,7 +36,7 @@ import { LOCAL_MACHINE } from "./machines.ts";
 export const BROWSER_PANELS_PATH = "/api/browser-panels";
 /** The pane an SDK caller opens a page for, wherever it puts that. A header, as an Ovis of before refuses a body with a field it does not know. */
 export const FOR_PANE_HEADER = "x-ovis-for-pane";
-/** The panels one PC keeps. A panel past it is refused (`browser_panels_full`). */
+/** The panels one PC keeps. One more takes the place of the first whose page nobody uses any more, and is refused where there is none (`browser_panels_full`). */
 export const MAX_PANELS_PER_PC = 8;
 const MAX_URL_LENGTH = 2048;
 
@@ -93,26 +93,91 @@ export interface BrowserPanelDisplay { url: string }
 /** DELETE /api/browser-panels/<id>[?tab_id=]: `panel` is null once no tab holds it; with `tab_id`, only that tab lets go. */
 export interface BrowserPanelClosed { panel: BrowserPanel | null }
 
+/** Where a person connects their own Chrome, by the names that their screen has for it in each of its languages. */
+const MY_CHROME = "Browser → My browsers (브라우저 → 내 브라우저, ブラウザー → 自分のブラウザー, 浏览器 → 我的浏览器)";
+
 /** Why the server will not open, show or close a panel, each with the status it answers. */
 export const BROWSER_REFUSALS = {
   browser_not_web: { status: 400, message: "A browser panel opens an http or https address, without a user name or password in it." },
   browser_profile_not_shared: { status: 403, message: "A browser panel uses the profile of the browser that shows it. No other profile is shared with it." },
   browser_panel_closed: { status: 404, message: "This browser panel is closed." },
-  browser_panels_full: { status: 409, message: `This PC keeps at most ${MAX_PANELS_PER_PC} browser panels. Close one first.` },
+  browser_panels_full: { status: 409, message: `This PC keeps at most ${MAX_PANELS_PER_PC} browser panels, and the pages of all of them are in use. Close one of yours that nobody needs, or tell the person.` },
   browser_pc_unsupported: { status: 501, message: "Browser panels show pages of this PC." },
   browser_relay_unsupported: { status: 501, message: "A page on a PC's localhost cannot be shown through the relay. Open Ovis at the PC's own address." },
   browser_control_unavailable: { status: 501, message: "An agent can drive a page of this PC only, in a Chrome, Chromium, Edge or Brave installed on it." },
   browser_control_not_yours: { status: 403, message: "The key is not this control's." },
   browser_control_elsewhere: { status: 403, message: "An agent drives a page from this PC itself: on its own loopback, not forwarded and not through the relay." },
   browser_control_person_only: { status: 403, message: "Only the person, in the panel of an Ovis window, can use the page or hand it back." },
-  browser_control_held: { status: 409, message: "Another agent drives this page. It is free once that agent ends its control or its pane closes." },
+  browser_control_held: { status: 409, message: "Another agent drives this page. browser.open with its address opens one of your own." },
   browser_control_paused: { status: 409, message: "The person has this page: you can neither act on it nor read it now. Wait until browser.state says that the agent holds it again, then read the page before you act." },
-  browser_control_ended: { status: 404, message: "This control has ended: browser.end gave it up, its pane or the panel is gone, or nobody used the page for three hours. Start a new one." },
+  browser_control_ended: { status: 404, message: "This control ended, or Ovis was started again. Start a new one." },
   browser_dialog_open: { status: 409, message: "A dialog of the page is open, and the page stands still until it is answered. browser.state says what it asks. Answer it, or hand the page to the person, who answers it then." },
-  browser_leads_to_file: { status: 409, message: "That address leads to a file and no page. This PC saves it into its folder for downloads unless it is over 2 GB or breaks off, and the page stays where it is." },
+  browser_leads_to_file: { status: 409, message: "That address leads to a file and no page. It is saved in the folder for downloads of the computer whose browser this is, and the page stays where it is. This PC saves none over 2 GB." },
   browser_action_failed: { status: 422, message: "The page did not do it." },
+  browser_own_none: { status: 409, message: `The person has no browser of their own connected to Ovis, or not the one that you named. They do that in Ovis's settings: ${MY_CHROME}. Tell them so, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
+  browser_own_unsupported: { status: 501, message: "This Ovis runs on Windows, where it cannot work in the person's own browser. Tell them so. Ovis's own browser is not signed in where they are: go on there only if they say so." },
+  browser_own_asked: { status: 409, message: "Ovis asks the person whether you may work in their own browser, and they have not answered yet. Make the same call again to go on waiting." },
+  browser_own_refused: { status: 403, message: "The person has said no to you working in their own browser. Ask again only if they tell you to." },
+  browser_own_away: { status: 409, message: `The person's own browser is not reached just now: its computer may be off or asleep, or the browser is closed there. Ovis's settings say why: ${MY_CHROME}. Tell the person, by the names in their language. Ovis's own browser is not signed in where they are: go on there only if they say so.` },
+  browser_own_address: { status: 403, message: "In the person's own browser an agent goes to sites of the internet alone, and neither to Ovis nor to a PC or a network of theirs." },
 } as const satisfies Record<string, { status: number; message: string }>;
 export type BrowserRefusal = keyof typeof BROWSER_REFUSALS;
+
+/** Fixed explanations an ended browser control may give its caller. The SDK allowlists these sentences. */
+export const BROWSER_CONTROL_END_REASONS = {
+  paneClosed: "The pane that this page was driven from is closed, and the page with it: what stood in its forms is gone. Ask the person before you open it again.",
+  pageClosed: "This page was closed, and what stood in its forms is gone. Ask the person before you open it again.",
+  unused: "Nobody used this page for three hours after your turn, so it was closed. browser.control opens it anew at its address.",
+  browserClosed: "This page closed itself, or its browser ended. browser.control opens it anew at its address.",
+  ownClosed: "This page in the person's own Chrome is closed: by itself, by somebody there, or as nobody used it. browser.control with own opens it anew at its address.",
+  ownStrayed: "This page in the person's own Chrome is closed: it came from a PC or a network of theirs, or Ovis could not tell from where, and only sites of the internet open there. Do not open that address again, unless by https instead of http.",
+  ownWarned: "This page in the person's own Chrome is closed: Chrome shows a warning there in place of the site, as where its certificate is wrong, and only the person gets past that. Do not open that address again. Tell them, if the task needs it.",
+  ownTaken: "You may not work in the person's own Chrome any more, and the page is closed. Ask again only if they tell you to.",
+  ownDisconnected: "The person has disconnected their own Chrome from Ovis, and the page is closed.",
+} as const;
+
+/** The browsers that Ovis can run for the pages of a PC (apps/host/services/browser/headless-page.ts), as people know them, each by what is in the name of its file. */
+export const BROWSER_NAMES = { edge: "Edge", brave: "Brave", chromium: "Chromium", chrome: "Chrome" } as const;
+const KNOWN: readonly string[] = Object.values(BROWSER_NAMES);
+
+/**
+ * What `browser_control_unavailable` says instead where there is a browser and it did not start. Any that is not one of BROWSER_NAMES
+ * has no name here: that is text of the PC, which the SDK shows to nobody.
+ */
+export const browserNotStarted = (name: string): string => `Pages of this PC open in ${KNOWN.includes(name) ? name : "the browser that OVIS_CHROME_PATH names"}, which did not start. Tell the person which one that is, and that Ovis's log on this PC says why.`;
+/** Every one of those sentences. */
+export const BROWSER_NOT_STARTED: readonly string[] = [...KNOWN, ""].map(browserNotStarted);
+
+/** Safe to repeat through the SDK without exposing field content or a page address. */
+export const ELEMENT_REFUSALS = {
+  stale: "That reference is stale. Read the page again.",
+  not_found: "No element of the page matches that. Read the page again.",
+  not_select: "That is no <select> element. Click a list that the page has made itself, then the option in it.",
+  hidden: "That list is not shown.",
+  covered: "Another element covers that list.",
+  disabled: "That list is disabled.",
+  changed: "The latest read did not find that option at that index of this list. Read the page again before you name one by its index.",
+  no_option: "The list has no such option. browser.read says which it has, each with its value, label and index.",
+  no_index: "The accessibility tree tells no index of an option. Name it by its value or label, or read the page without accessibility.",
+  ambiguous: "Several options of the list are called that. Name the one by its index.",
+  option_disabled: "That option is disabled.",
+  kept: "The page did not keep that choice, though it may have acted on it. Read the page before you try again.",
+  extension: "The Ovis extension in that browser is too old to choose an option. The person has to update it there.",
+} as const;
+
+/** Why a page got no file from its agent (`browser_action_failed`). The SDK allowlists these sentences too; none says what a file or a page is called. */
+export const FILE_NOT_GIVEN = {
+  gone: "No field asks for that file any more. browser.state says what is asked for; press the field again for another ID.",
+  kept: "The field did not take that. It asks for it still.",
+  one: "The field takes one file.",
+  folder: "The field asks for a whole folder, which Ovis cannot give it.",
+  large: "Files for a page in the person's own Chrome may have 32 MB together. None was given.",
+  path: "A file is given by its whole path on this PC.",
+  missing: "There is no such file on this PC, or Ovis may not read it.",
+  secret: "Ovis gives no page keys, passwords and its own records. Do not copy them elsewhere to give them: tell the person.",
+  ordinary: "This is no ordinary file, or it has a second name on the disk. Give a copy of it.",
+  never: "This Ovis gives a page no file of this PC.",
+} as const;
 
 export const isBrowserRefusal = (code: unknown): code is BrowserRefusal => typeof code === "string" && Object.hasOwn(BROWSER_REFUSALS, code);
 

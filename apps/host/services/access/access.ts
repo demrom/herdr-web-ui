@@ -165,8 +165,9 @@ export function forwardingHeaders(headers: Headers): boolean {
 export function machineForwardingHeaders(headers: Headers): boolean {
   return forwardingHeaders(headers) || MACHINE_PROXY_HEADERS.some((name) => headers.has(name));
 }
-const MACHINE_PROXY_HEADERS = ["x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme", "x-original-forwarded-for", "cf-connecting-ip",
-  "true-client-ip", "x-client-ip", "fly-client-ip", "x-envoy-external-address", "cdn-loop"];
+/** Of those, the ones that say whom the proxy serves. */
+const CLIENT_HEADERS = ["x-original-forwarded-for", "cf-connecting-ip", "true-client-ip", "x-client-ip", "fly-client-ip", "x-envoy-external-address"];
+const MACHINE_PROXY_HEADERS = [...CLIENT_HEADERS, "x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme", "cdn-loop"];
 
 /** Headers a proxy adds and a browser or CLI on this PC has no reason to send; a Tailscale login is stated by a proxy too. */
 const PROXY_HEADERS = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via", "tailscale-user-login"];
@@ -198,6 +199,24 @@ export function cameThroughProxy(headers: Headers): boolean {
   // no Host at all is not how a browser or a CLI on this PC asks (HTTP/1.0 through a proxy is)
   const host = headers.get("host");
   return host === null || !isLoopbackHost(host);
+}
+
+const near = new BlockList();
+for (const [network, bits] of [["127.0.0.0", 8], ["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16], ["169.254.0.0", 16], ["100.64.0.0", 10]] as const) near.addSubnet(network, bits, "ipv4");
+for (const [network, bits] of [["::1", 128], ["fc00::", 7], ["fe80::", 10]] as const) near.addSubnet(network, bits, "ipv6");
+/** An address that nobody has on the internet: of this PC itself, of a private network or of a tailnet. */
+function isNear(address: string): boolean {
+  const plain = address.trim().replace(/%.*$/, ""), kind = isIP(plain);
+  return kind !== 0 && near.check(plain, kind === 4 ? "ipv4" : "ipv6");
+}
+/**
+ * Does a request come from this PC or a network of its person's, by the address that asks and by each that a proxy on its way names?
+ * One that names nobody may have it from anywhere. A forged header only ever costs whoever sends it.
+ */
+export function comesFromNear(peer: string | null | undefined, headers: Headers): boolean {
+  // what `forwarded` says is not read here, so it is no address that is near
+  const named = ["forwarded", "x-forwarded-for", "x-real-ip", ...CLIENT_HEADERS].flatMap((name) => headers.get(name)?.split(",") ?? []);
+  return (named.length > 0 || !machineForwardingHeaders(headers)) && [peer ?? "", ...named].every(isNear);
 }
 
 /** Does the request's Host name this PC on the tailnet, by its MagicDNS name or its IPv4 address? */

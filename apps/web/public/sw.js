@@ -70,7 +70,9 @@ async function fileFor(path) {
 
 /** The page of the new screens (next/) in a PC's scope of the hosted shell is another one than today's, and kept beside it. */
 const NEXT_PAGE = "/next/";
-const pageOf = (pathname) => RELAY_RESOURCES && /^\/s\/[^/]+\/next\/$/.test(pathname) ? NEXT_PAGE : "/";
+/** And that of 0.5.19, for a PC that still runs it (scripts/before-shell.ts). */
+const BEFORE_PAGE = "/before/";
+const pageOf = (pathname) => RELAY_RESOURCES && /^\/s\/[^/]+(\/(?:next|before)\/)$/.exec(pathname)?.[1] || "/";
 
 /**
  * The page just fetched becomes this cache's `page` once the cache holds every file that shell
@@ -90,14 +92,16 @@ async function keepShell(response, spare, page = "/") {
   }
   await cache.put(page, response);
   const files = await caches.open(FILES);
-  // "ovis-next" is the cache of the new screens' part of this worker (next/client/sw.js)
+  // "ovis-next" is the cache of the new screens' part of this worker (apps/web/client/sw.js)
   const names = (await caches.keys()).filter((name) => name !== CACHE && name !== FILES && name !== spare && name !== "ovis-next");
   const retired = [];
   for (const name of names) {
     const old = await caches.open(name);
-    // the other page stays with its files until it was fetched anew itself; a build without the new screens fetches none
-    const other = page === "/" ? NEXT_PAGE : "/", comes = page !== "/" || html.includes('<meta name="ovis-next"');
-    if (comes && (await old.match(other)) && !(await cache.match(other))) continue;
+    // the other pages stay with their files until each was fetched anew itself; a build without one of them fetches none
+    const comes = (other) => other === "/" || other === page || html.includes(other === NEXT_PAGE ? '<meta name="ovis-next"' : '<meta name="ovis-before"') || page === BEFORE_PAGE;
+    let waits = false;
+    for (const other of ["/", NEXT_PAGE, BEFORE_PAGE]) if (other !== page && comes(other) && (await old.match(other)) && !(await cache.match(other))) waits = true;
+    if (waits) continue;
     const oldShell = await old.match(page);
     const starts = new Set(oldShell ? shellFiles(await oldShell.text()) : []);
     retired.push(name);
@@ -243,7 +247,7 @@ async function relayResourceResponse(event, target) {
   return new Response("Open this PC in Ovis to load its files.", { status: 503, headers: { "cache-control": "no-store" } });
 }
 
-/** This app's page. The new screens' part of this worker asks for it too, until it keeps one of theirs (next/client/sw.js). */
+/** This app's page. The new screens' part of this worker asks for it too, until it keeps one of theirs (apps/web/client/sw.js). */
 async function earlierPage(event) {
   const { request } = event, url = new URL(request.url);
   const page = pageOf(url.pathname);
@@ -277,8 +281,8 @@ async function earlierPage(event) {
 const NEW_OVIS = /^\/(?:next|(?:pc\/[^/]+\/)?v1)(?:\/|$)/;
 /** Whether a build put the new screens' part of this worker behind it (scripts/service-worker-build.ts). */
 const HAS_SCREENS = false;
-/** The screens of the new Ovis on the page of a PC, which its part of this worker opens (next/client/sw.js). */
-const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|settings|new)(?:\/.*)?)?)$/;
+/** The screens of the new Ovis on the page of a PC, which its part of this worker opens (apps/web/client/sw.js). */
+const SCREEN = /^\/(?:next(?:\/.*)?|index\.html|(?:pc\/[^/]+\/)*(?:(?:pane|file|settings|new)(?:\/.*)?)?)$/;
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -291,7 +295,7 @@ self.addEventListener("fetch", (event) => {
 
   if (RELAY_RESOURCES) {
     const scope = new URL(self.registration.scope).pathname;
-    if (url.pathname === `${scope}~render`) return;
+    if (url.pathname === `${scope}~render` || url.pathname === `${scope}before/~render`) return;
     if (url.pathname.startsWith(`${scope}~`)) {
       const target = url.pathname.slice(scope.length + 1) + url.search;
       if (/^\/s\/[0-9a-f]{32}\/$/.test(scope) && new RegExp(RELAY_RESOURCES.target).test(target)) {
@@ -303,8 +307,6 @@ self.addEventListener("fetch", (event) => {
 
   // a sign-in's return carries its code in the address: never answered or kept by this worker
   if (request.mode === "navigate" && url.pathname === "/callback") return;
-  // the client of an earlier release (next/bridge/way.ts), which this cache's pages are not
-  if (request.mode === "navigate" && /^\/s\/[^/]+\/before\//.test(url.pathname)) return;
   if (HAS_SCREENS && request.mode === "navigate" && SCREEN.test(url.pathname) && !url.searchParams.has("today")) return;
   if (request.mode === "navigate") {
     event.respondWith(earlierPage(event));
@@ -336,7 +338,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 // In the hosted shell every PC has a worker of its own, scoped to `/s/<server_id>/`
-// (next/bridge/lib/shellMode.ts), with its own subscription: only that PC pushes to it, and
+// (apps/web/bridge/lib/shellMode.ts), with its own subscription: only that PC pushes to it, and
 // only that PC's windows are this worker's to tell or to open.
 
 function shellServerId() {
@@ -422,7 +424,7 @@ async function answerFromAlert(data, index) {
 
 const latestAlerts = new Map();
 
-// The new screens' part of this worker (next/client/sw.js, which scripts/service-worker-build.ts puts behind this one)
+// The new screens' part of this worker (apps/web/client/sw.js, which scripts/service-worker-build.ts puts behind this one)
 // shows and opens the alerts they send, which alone have a mark.
 const ofNewScreens = (alert) => typeof alert?.mark === "string";
 /** Whether the new screens were the last to subscribe this device: their part tells the PC its new address then. */

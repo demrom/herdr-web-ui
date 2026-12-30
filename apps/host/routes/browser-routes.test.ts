@@ -1,18 +1,19 @@
 import { expect, it, spyOn } from "bun:test";
 import { join } from "node:path";
-import type { BrowserInput, BrowserWord } from "../../../next/protocol/v1.ts";
+import type { BrowserInput, BrowserWord } from "../../../packages/wire/v1.ts";
 import { HcConnection } from "../../../packages/hc/connection.ts";
 import { FakeHcCore } from "../../../packages/hc/core.fake.ts";
 import { KEY_HEADER, type BrowserControl, type ControlFrame, type ControlState, type PageDialog } from "../../../packages/protocol/browser-control.ts";
-import { BROWSER_PANELS_PATH } from "../../../packages/protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, BROWSER_PANELS_PATH, browserNotStarted } from "../../../packages/protocol/browser-panel.ts";
 import { withEnv, withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
-import { createHttpTransport, createNativeClient, type NativeClient } from "../../../packages/sdk/core.ts";
+import { createHttpTransport, createNativeClient, type NativeClient, type OvisError, toSafeErrorPayload } from "../../../packages/sdk/core.ts";
 import { createHostClient, routeMissing } from "../../../packages/sdk/host.ts";
 import { invokeSurface } from "../../../packages/sdk/surface.ts";
 import { startCoreWire } from "../herdr-core/core-wire.ts";
 import { withTestServer } from "../server-test-helpers.ts";
 import { BrowserControls } from "../services/browser/browser-control.ts";
-import type { ControlledPage } from "../services/browser/controlled-page.ts";
+import { type ControlledPage, NotStarted } from "../services/browser/controlled-page.ts";
+import type { OwnChromes } from "../services/browser/own-chromes.ts";
 import { fakePage } from "../services/browser/page-wire.test-helpers.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 
@@ -277,6 +278,27 @@ it("drives a panel's page for the agent of its tab with the key alone, gives it 
     expect(code(await call(at))).toBe("404 browser_panel_closed");
   }));
 
+it("opens no page in the person's own Chrome for a call that was given up while they were asked, and leaves its agent the page that it has", () =>
+  served(async ({ origin, token, context, sdk }) => {
+    const { browserPanels, core } = context.services, opened: string[] = [], opens = (where: string) => async (): Promise<ControlledPage> => { opened.push(where); return fakePage(PAGE, () => undefined, { navigate: async () => undefined }); };
+    const asked = Promise.withResolvers<void>(), yes = Promise.withResolvers<string>();
+    const own = { lets: () => { asked.resolve(); return yes.promise; }, openPage: () => opens("theirs"), of: () => undefined } as unknown as OwnChromes;
+    const controls = new BrowserControls({ own, panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot, openPage: opens("Ovis's") });
+    const { panel } = await sdk.browser.open("t1", PAGE), at = `${BROWSER_PANELS_PATH}/${panel.id}/control`, gives = new AbortController();
+    const call = async (path: string, body: object, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<Answer> => {
+      const request = new Request(`${origin}${path}`, { ...post(body), headers: { host: new URL(origin).host, authorization: `Bearer ${token}`, "content-type": "application/json", "x-herdr-machine": "1", ...headers }, ...signal && { signal } });
+      const response = (await handleRequest(request, { ...context, requestIP: () => ({ address: "127.0.0.1" }), services: { ...context.services, browserControls: controls } }))!;
+      return { status: response.status, body: await response.json() as Record<string, unknown> };
+    };
+    const { body: { key } } = await call(at, { pane_id: "t1" }), late = call(at, { pane_id: "t1", own: true }, {}, gives.signal);
+    await asked.promise;
+    gives.abort();
+    yes.resolve("their Chrome");
+    expect([code(await late), opened]).toEqual(["501 browser_control_unavailable", ["Ovis's"]]);
+    expect(code(await call(`${at}/act`, { action: { kind: "click", x: 1, y: 1 } }, { [KEY_HEADER]: key as string }))).toBe("200 ok");
+    controls.stop();
+  }));
+
 it("has an agent's control routes on the server as it is made, refusing what names no control or no pane", () =>
   served(async ({ sdk, ask }) => {
     const { panel } = await sdk.browser.open("t1", PAGE);
@@ -289,6 +311,15 @@ it("has an agent's control routes on the server as it is made, refusing what nam
     ])).toEqual([
       { status: 404, code: "browser_control_ended" }, { status: 404, code: "pane_not_found" }, { status: 403, code: "browser_control_person_only" },
     ]);
+  }));
+
+it("tells an agent which browser did not start, as the server wrote it", () =>
+  served(async ({ sdk, context }) => {
+    const { panel } = await sdk.browser.open("t1", PAGE), warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    context.services.browserControls!["options"].openPage = async () => { throw new NotStarted("Brave", "it ended at once"); };
+    const failure = await sdk.browser.control(panel.id, "t1").then(() => null, (error: unknown) => toSafeErrorPayload(error as OvisError));
+    warn.mockRestore();
+    expect(failure).toMatchObject({ kind: "unsupported", code: "browser_control_unavailable", status: 501, message: browserNotStarted("Brave") });
   }));
 
 /** Who asks about a control. What a case leaves out is a program on this PC that sends the server's token and nothing else. */
@@ -310,13 +341,19 @@ const click = { method: "POST", body: { input: { kind: "click", x: 1, y: 1 } } }
 
 /** The panel of pane `t1`, whose page only records, and its control's routes as they answer whoever asks. */
 async function controlled({ origin, token, context, sdk }: Served) {
-  const navigated: string[] = [];
+  const navigated: string[] = [], /** so long each request may take, where it said so */ seconds: number[] = [];
   let frame: ((shown: ControlFrame) => void) | null = null, dialog: PageDialog | undefined;
   // a page that has a dialog open wants a file as well
   const page = (): ControlledPage => fakePage(PAGE, () => undefined, { navigate: async (to) => { navigated.push(to); }, dialog: () => dialog, file: () => dialog && { id: "8", from: dialog.from, takes: ".pdf" } });
   const { browserPanels, core } = context.services;
-  const controls = new BrowserControls({ panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot,
-    openPage: async ({ onFrame }) => { frame = onFrame; return page(); } });
+  const openPage = async ({ onFrame }: { readonly onFrame: typeof frame }): Promise<ControlledPage> => { frame = onFrame; return page(); };
+  /** the person's own Chrome, which has let that agent in, and in whose pane there is another one once that is `left` */
+  let there = true;
+  const own = { lets: async () => "theirs", stays: async (chrome: string, terminal: string) => {
+    if (!there) controls.endsOwn(chrome, BROWSER_CONTROL_END_REASONS.ownTaken, terminal);
+    return there;
+  }, openPage: () => openPage, of: () => ({ name: "macbook", mac: true, away: false }) } as unknown as OwnChromes;
+  const controls = new BrowserControls({ own, panels: browserPanels!, machines: () => core.machines!.list(), localSnapshot: core.passiveSnapshot, openPage });
   const call = async (path: string, who: Who, init: { method?: string; body?: unknown; key?: string } = {}): Promise<Answer> => {
     const headers = new Headers({ host: new URL(origin).host, "x-herdr-machine": "1", ...who.headers });
     if (who.window === true) headers.set("origin", origin);
@@ -324,7 +361,7 @@ async function controlled({ origin, token, context, sdk }: Served) {
     if (init.key !== undefined) headers.set(KEY_HEADER, init.key);
     if (init.body !== undefined) headers.set("content-type", "application/json");
     const asked: ServerContext = {
-      ...context, services: { ...context.services, browserControls: controls },
+      ...context, services: { ...context.services, browserControls: controls }, timeout: (_request, given) => { seconds.push(given); },
       requestIP: () => (who.address === null ? null : { address: who.address ?? "127.0.0.1" }), ...(who.peer === undefined ? {} : { peer: who.peer }),
     };
     const response = await handleRequest(new Request(`${origin}${path}`, { method: init.method ?? "GET", headers, ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }) }), asked);
@@ -332,7 +369,7 @@ async function controlled({ origin, token, context, sdk }: Served) {
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   const { panel } = await sdk.browser.open("t1", PAGE);
-  return { controls, panel, at: `${BROWSER_PANELS_PATH}/${panel.id}/control`, navigated, show: (shown: ControlFrame): void => frame!(shown), asks: (asked: PageDialog): void => { dialog = asked; }, call };
+  return { controls, panel, at: `${BROWSER_PANELS_PATH}/${panel.id}/control`, navigated, seconds, show: (shown: ControlFrame): void => frame!(shown), asks: (asked: PageDialog): void => { dialog = asked; }, left: (): void => { there = false; }, call };
 }
 
 it("keeps an agent's control to this PC and its loopback, the page's frames to devices that drive, and the hold to the person", () =>
@@ -435,6 +472,42 @@ it("tells an agent of a page the person holds nothing but that they hold it, and
     for (const [name, who, path] of watching) expect([name, await told(who, path)]).toEqual([name, { holder: "agent", url: PAGE, title: "App", framed: false }]);
   }));
 
+it("tells of a page in the person's own Chrome where it is and shows it to their windows and to the agent that has its key, and to any other agent who has it alone", () =>
+  served(async (server) => {
+    const { at, show, asks, seconds, call } = await controlled(server), start = { method: "POST", body: { pane_id: "t1", own: true } }, key = (await call(at, {}, start)).body["key"] as string;
+    show({ data: "data:image/jpeg;base64,AAAA", width: 1280, height: 800 });
+    asks({ id: "7", kind: "alert", from: "localhost:5173", says: "Your balance is 30" });
+    const told = async (who: Who, given: { key?: string } = {}) => {
+      const { control, frame } = (await call(at, who, given)).body as unknown as ControlState;
+      return { holder: control?.holder, url: control?.url, title: control?.title, did: control?.last_action?.kind, says: control?.dialog?.says, wants: control?.file?.takes, framed: frame !== null };
+    };
+    const page = { holder: "agent", url: PAGE, title: "App", did: "navigate", says: "Your balance is 30", wants: ".pdf", framed: true } as const, nothing = { holder: "agent", url: "", title: "", did: undefined, says: undefined, wants: undefined, framed: false } as const;
+    // a picture is an act of its own, once it is looked who takes it
+    for (const [name, who] of agents) expect([name, await told(who), await told(who, { key: "a guess" }), await told(who, { key })]).toEqual([name, nothing, nothing, { ...page, framed: false }]);
+    for (const [name, who] of windows) expect([name, await told(who)]).toEqual([name, page]);
+    // they may be asked for that one anew before it does something, which may take its whole time after that
+    seconds.length = 0;
+    expect(code(await call(`${at}/act`, {}, { method: "POST", body: { action: { kind: "answer-dialog", dialog: "7", accept: true } }, key }))).toBe("422 browser_action_failed");
+    expect(seconds.at(-1)).toBeGreaterThan(25 + 2 * 30);
+    seconds.length = 0;
+    expect(code(await call(`${at}/hand-over`, {}, { method: "POST", body: { reason: "Sign in, please" }, key }))).toBe("200 ok");
+    expect(seconds.at(-1)).toBeGreaterThan(25 + 30);
+  }));
+
+for (const [what, waits] of [["as that asks", false], ["as that waits for a change", true]] as const) {
+  it(`tells the key of a page in the person's own Chrome nothing once another conversation is in the pane of its agent, ${what}`, () =>
+    served(async (server) => {
+      const { at, show, asks, left, call } = await controlled(server), key = (await call(at, {}, { method: "POST", body: { pane_id: "t1", own: true } })).body["key"] as string;
+      asks({ id: "7", kind: "alert", from: "localhost:5173", says: "Your balance is 30" });
+      const { seq, control } = (await call(at, {}, { key })).body as unknown as ControlState;
+      expect(control).toMatchObject({ url: PAGE, title: "App", dialog: { says: "Your balance is 30" }, file: { takes: ".pdf" } });
+      const waiting = waits ? call(`${at}?after=${seq}`, {}, { key }) : undefined;
+      left();
+      if (waits) show({ data: "data:image/jpeg;base64,AAAA", width: 1280, height: 800 });
+      expect((await (waiting ?? call(at, {}, { key }))).body).toMatchObject({ control: null, frame: null });
+    }));
+}
+
 it("lets no agent hand back or close a page the person holds; their window does both", () =>
   served(async (server) => {
     const { at, panel, call } = await controlled(server);
@@ -509,19 +582,19 @@ it("shows the page beside a pane on a line of its own to a person's window alone
       return await opened.promise ? { words, pictures, heard, says: (word: BrowserInput) => socket.send(JSON.stringify(word)), close: () => socket.close() } : null;
     };
     const [phone, viewer] = [signed("drive"), signed("watch")];
-    // whoever is not signed in or of another page, an agent of this PC, a program that says it is one, and a window that does not say with what room
+    // whoever is not signed in or of another page, an agent of this PC, a program that says it is one, and a window that says half of its room
     for (const [headers, query] of [
       [{ origin }, ROOM], [{ origin: "https://elsewhere.example", authorization: phone }, ROOM], [{ authorization: `Bearer ${token}` }, ROOM],
-      [{ origin, authorization: `Bearer ${token}`, "x-ovis-client": "sdk" }, ROOM], [{ origin, authorization: phone }, "viewer=v"],
+      [{ origin, authorization: `Bearer ${token}`, "x-ovis-client": "sdk" }, ROOM], [{ origin, authorization: phone }, "viewer=v&width=700"],
     ] as const) expect([headers, query, await line(headers, query)]).toEqual([headers, query, null]);
 
     const mine = (await line({ origin, authorization: phone }))!, watches = (await line({ origin, authorization: viewer }))!;
     await mine.heard(() => mine.words.length === 1 && watches.words.length === 1);
-    expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, page: null }], [{ type: "page", uses: false, page: null }]]);
+    expect([mine.words, watches.words]).toEqual([[{ type: "page", uses: true, page: null, tabs: [] }], [{ type: "page", uses: false, page: null }]]);
     mine.says({ type: "open", url: PAGE });
     const page = { loading: false, back: false, forward: false, taken: true, driven: false }, front = "target-1";
     await mine.heard(() => frame !== null && mine.words.length > 2);
-    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", front, blank: true } });
+    expect(mine.words.at(-1)).toEqual({ type: "page", uses: true, page: { ...page, url: PAGE, title: "App", wide: 700, front, blank: true }, tabs: [{ id: expect.any(String), url: PAGE, title: "App", on: true }] });
     frame!({ data: `data:image/jpeg;base64,${Buffer.from("a picture").toString("base64")}`, width: 700, height: 500 });
     await mine.heard(() => mine.pictures.length === 1);
     expect(mine.pictures).toEqual([9]);

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import type { RelayStatus } from "../../../packages/protocol/protocol.ts";
 import { withTestServer } from "../server-test-helpers.ts";
+import { PERSON_HEADER } from "../services/machines/address-pc.ts";
 import { relayKeepsOut } from "./next-routes.ts";
 
 it("lets nobody into /v1 without signing in, nor from another page, and answers a path it does not have in JSON", () => withTestServer({ token: "secret", machines: false }, async ({ port }) => {
@@ -128,7 +129,7 @@ it("connects a phone that comes through the relay to a terminal, and to the page
     const said: unknown = await phone.openSocket("/v1/panes/p/terminal?viewer=v&columns=80&rows=24").until(() => true);
     expect(said).toEqual({ type: "here", mark: expect.any(String), typed: null, goes_on: false, types: true });
     const page: unknown = await phone.openSocket("/v1/panes/p/browser?viewer=v&width=390&height=700&sharpness=2.5").until(() => true);
-    expect(page).toEqual({ type: "page", uses: true, page: null });
+    expect(page).toEqual({ type: "page", uses: true, page: null, tabs: [] });
   } finally { await fixture.close(); }
 });
 
@@ -148,6 +149,23 @@ it("lets a window of Ovis alone hand over a file for a web page, and no program"
   expect(await send({ ...window, authorization: `Device ${devices.pair(devices.startPairing().code, "Viewer", "watch")!.token}` })).toMatchObject([403, { error: { code: "read_only" } }]);
   // this PC shows no pages
   expect(await send(window)).toMatchObject([404, { error: { code: "not_found" } }]);
+}));
+
+it("knows a person by their window, here or at another Ovis that says so, and no program that signs in as they do", () => withTestServer({ token: "secret", machines: false }, async ({ port, context: { services: { devices, next } } }) => {
+  const fetched = spyOn(next, "fetch"), window = { origin: `http://127.0.0.1:${port}` }, owner = { authorization: "Bearer secret" }, says = { [PERSON_HEADER]: "1" };
+  const device = (role: "drive" | "watch"): Record<string, string> => ({ authorization: `Device ${devices.pair(devices.startPairing().code, role, role)!.token}` }), other = device("drive");
+  const person = async (headers: Record<string, string>, method = "POST"): Promise<unknown> => {
+    fetched.mockClear();
+    await (await fetch(`http://127.0.0.1:${port}/v1/chromes`, { method, headers, ...method === "POST" && { body: "{}" } })).text();
+    return fetched.mock.calls.map((given) => given[4]).join();
+  };
+  try {
+    expect([await person({ ...owner, ...window }), await person({ ...other, ...window }), await person({ ...other, ...says })]).toEqual(["true", "true", "true"]);
+    // the other Ovis says nothing where a program of its PC asks. An agent of this PC may write what it wants
+    expect([await person(owner), await person({ ...owner, ...says }), await person({ ...owner, ...window, "x-ovis-client": "sdk" }), await person(other)]).toEqual(["false", "false", "false", "false"]);
+    // whoever may only watch does not come so far
+    for (const method of ["POST", "GET"]) expect(await person({ ...device("watch"), ...window }, method)).toBe("");
+  } finally { fetched.mockRestore(); }
 }));
 
 it("says in words that a line is one, and that a PC without a browser of its own shows no page", () => withTestServer({ token: "secret", machines: false }, async ({ port }) => {

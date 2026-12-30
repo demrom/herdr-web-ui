@@ -1,4 +1,4 @@
-import { BROWSER_REFUSALS } from "../protocol/browser-panel.ts";
+import { BROWSER_CONTROL_END_REASONS, BROWSER_NOT_STARTED, BROWSER_REFUSALS, ELEMENT_REFUSALS, FILE_NOT_GIVEN, isBrowserRefusal } from "../protocol/browser-panel.ts";
 import { DELEGATION_REFUSALS } from "../protocol/delegation.ts";
 import { TASK_REPORT_REFUSALS } from "../protocol/native-task.ts";
 import { CODEX_BUSY_MESSAGE, CODEX_TARGET_REFUSALS } from "../protocol/submit.ts";
@@ -58,13 +58,12 @@ const HOST_ERROR_CODES: ReadonlySet<string> = new Set([
   "machine_offline", "watch_roster_unsupported", "pc_update_required", "invalid_query", "invalid_arguments",
   "method_not_allowed", "stale_revision", "file_busy", "pane_not_found", "workspace_not_found", "conflict", "layout_not_saved",
   // the SDK's own name for a terminal refusal that came without a code
-  "submit_refused", "agent_not_ready", "agent_blocked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
+  "submit_refused", "agent_not_ready", "agent_blocked", "agent_locked", "pasted_not_sent", "submit_changed", "pending_target_changed", "session_target_unsupported",
   "prompt_changed", "invalid_answer", "reply_unconfirmed",
   "no_model_control", "model_in_terminal", "invalid_model_choice", "model_change_failed", "session_history_busy", "session_in_use",
   "invalid_job", "job_target_changed", "job_busy", "job_missing", "job_unavailable", "job_limit", "job_starting", "job_key_reused",
   "artifact_missing", "worker_unconfirmed", "invalid_task", "task_access", "task_missing", "task_limit", "task_busy", "task_key_reused", "task_unavailable",
   "task_reported", "task_target_changed", "invalid_report", "invalid_exec", "exec_unsupported", "outcome_unknown",
-  "invalid_ask", "ask_access", "ask_target_required", "ask_limit", "ask_full", "ask_key_reused", "ask_missing", "ask_changed", "ask_person_only", "ask_collie_only", "ask_agent_unsupported", "ask_unavailable",
   ...Object.keys(BROWSER_REFUSALS),
   ...Object.keys(DELEGATION_REFUSALS).map((code) => `delegation_${code}`),
 ]);
@@ -82,11 +81,12 @@ function ownProperty(obj: Readonly<Record<string, unknown>>, key: string): unkno
   return Object.hasOwn(obj, key) ? obj[key] : undefined;
 }
 
-/** The protocol's own sentence where `upstream` is exactly that: any other text of a host stays out. */
-const taskRefusal = (upstream: unknown): string | undefined => Object.values(TASK_REPORT_REFUSALS).find(text => text === upstream);
+/** The protocol's own sentences, of which each says more than its code: any other text of a host stays out. */
+const SENTENCES: readonly string[] = [...Object.values(TASK_REPORT_REFUSALS), ...Object.values(BROWSER_CONTROL_END_REASONS), ...BROWSER_NOT_STARTED, ...Object.values(FILE_NOT_GIVEN), ...Object.values(ELEMENT_REFUSALS)];
+const refusal = (code: string, upstream: unknown): string | undefined => SENTENCES.find((text) => text === upstream) ?? (isBrowserRefusal(code) ? BROWSER_REFUSALS[code].message : undefined);
 
-function safeHttpErrorMessage(status: number, kind: OvisErrorKind, upstream?: unknown): string {
-  const known = taskRefusal(upstream);
+function safeHttpErrorMessage(status: number, kind: OvisErrorKind, code: string, upstream?: unknown): string {
+  const known = refusal(code, upstream);
   if (known) return known;
   switch (kind) {
     case "unauthorized":
@@ -206,7 +206,7 @@ export function toSafeErrorPayload(error: OvisError): SafeSerializedOvisError {
     ? rawStatus
     : undefined;
   const message = !error.ownWords
-    ? (status !== undefined ? safeHttpErrorMessage(status, error.kind, error.message) : safeKindMessage(error.kind, code, error.message))
+    ? (status !== undefined ? safeHttpErrorMessage(status, error.kind, code, error.message) : safeKindMessage(error.kind, code, error.message))
     : error.message;
   const hint = error.ownWords && error.hint !== undefined ? error.hint : undefined;
   return {
@@ -293,7 +293,7 @@ export function fromHttpError(status: number, body: unknown, fallbackMessage?: s
   return new OvisError({
     kind,
     code,
-    message: fallbackMessage ?? safeHttpErrorMessage(status, kind, upstream),
+    message: fallbackMessage ?? safeHttpErrorMessage(status, kind, code, upstream),
     retryable: defaultRetryable(kind),
     details: { status },
     upstream: true,

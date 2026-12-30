@@ -32,7 +32,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git jq unzip xz-utils tar ffmpeg python3 tini \
-      openssh-client iproute2 binutils tmux procps \
+      openssh-client openssh-server iproute2 binutils tmux procps \
  && rm -rf /var/lib/apt/lists/*
 
 # Install fixed Bun and Node releases system-wide so the unprivileged runner can use them.
@@ -127,15 +127,6 @@ RUN apt-get update \
  && chmod -R a+rX /opt/rustup /opt/cargo \
  && rustc --version && cargo --version && cargo fmt --version && cargo clippy --version \
  && rustup target list --installed | grep -qx x86_64-unknown-linux-musl
-
-# Pre-baked checksum-pinned static ffmpeg archive for scripts/ci-ffmpeg.sh so self-hosted
-# browser-other shards skip 40 MB GitHub downloads (ci-ffmpeg.sh still verifies sha256sum every run).
-RUN mkdir -p /opt/ffmpeg-static/b6.1.1 \
- && curl -fsSL --retry 3 \
-      "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz" \
-      -o /opt/ffmpeg-static/b6.1.1/ffmpeg.gz \
- && echo "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa  /opt/ffmpeg-static/b6.1.1/ffmpeg.gz" | sha256sum -c - \
- && chmod -R a+rX /opt/ffmpeg-static
 
 # Jobs check out under /w: check.ts puts herdr's socket under the workspace's .ci/, and a unix
 # socket path is limited to about 100 bytes (the default _work under actions-runner is too long).

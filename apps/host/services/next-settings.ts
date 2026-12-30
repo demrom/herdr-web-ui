@@ -1,10 +1,12 @@
-import type { Pc } from "../../../next/protocol/v1.ts";
-import { NEXT_READ_KEYS, projectNextSettings, SHARED_PREFERENCE_KEYS, type PreferencesConflictBody, type SharedPreferenceKey } from "../../../next/protocol/preferences.ts";
-import type { AgentCatalogResponse as NextCatalog, AgentModelsResponse as NextModels, AgentPermission as NextPermission, AgentSkillsChange as NextSkillsChange, AgentSkillsResponse as NextSkills, ClaudeLaunchMode as NextClaudeMode, CodexLaunchMode as NextCodexMode, HerdrCoreFacts as NextCoreFacts, HerdrRuntimeFacts as NextRuntimeFacts, IntegrationsResponse as NextIntegrations, StatuslineState as NextStatusline } from "../../../next/protocol/settings-agents.ts";
+import type { Pc } from "../../../packages/wire/v1.ts";
+import { NEXT_READ_KEYS, projectNextSettings, SHARED_PREFERENCE_KEYS, type PreferencesConflictBody, type SharedPreferenceKey } from "../../../packages/wire/preferences.ts";
+import type { AgentCatalogResponse as NextCatalog, AgentModelsResponse as NextModels, AgentPermission as NextPermission, AgentSkillsChange as NextSkillsChange, AgentSkillsResponse as NextSkills, ClaudeLaunchMode as NextClaudeMode, CodexLaunchMode as NextCodexMode, HerdrCoreFacts as NextCoreFacts, HerdrRuntimeFacts as NextRuntimeFacts, IntegrationsResponse as NextIntegrations, StatuslineState as NextStatusline } from "../../../packages/wire/settings-agents.ts";
 import type { AgentCatalogResponse } from "../../../packages/protocol/agent-catalog.ts";
 import type { AgentModels } from "../../../packages/protocol/agent-models.ts";
 import type { AgentSkillsChange, AgentSkillsResponse } from "../../../packages/protocol/agent-skills.ts";
 import type { IntegrationsResponse } from "../../../packages/protocol/integrations.ts";
+import type * as NextMove from "../../../packages/wire/runtime-move.ts";
+import type * as Move from "../../../packages/protocol/runtime-move.ts";
 import type { AgentPermission, ClaudeLaunchMode, CodexLaunchMode } from "../../../packages/protocol/launch-rules.ts";
 import type { HerdrCoreFacts, HerdrRuntimeFacts } from "../../../packages/protocol/machines.ts";
 import type { PreferencesConflict, SharedPreferences, SharedSettingKey } from "../../../packages/protocol/preferences.ts";
@@ -12,7 +14,7 @@ import type { StatuslineInstallState } from "../agents/claude/statusline-install
 
 type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 type Assign<From, To> = [From] extends [To] ? true : never;
-/** Compile-time lock keeping next/protocol/* in sync with packages/protocol/* and host handlers. */
+/** Compile-time lock keeping packages/wire/* in sync with packages/protocol/* and host handlers. */
 export const NEXT_PREFERENCES_CONTRACT: {
   readonly keysExact: Exact<SharedPreferenceKey, SharedSettingKey>;
   readonly conflictCodeExact: Exact<PreferencesConflictBody["error"]["code"], PreferencesConflict["error"]["code"]>;
@@ -27,12 +29,14 @@ export const NEXT_PREFERENCES_CONTRACT: {
   readonly statuslineExact: Exact<NextStatusline, StatuslineInstallState>;
   readonly coreFactsExact: Exact<NextCoreFacts, HerdrCoreFacts>;
   readonly runtimeFactsExact: Exact<NextRuntimeFacts, HerdrRuntimeFacts>;
+  readonly moveAnswers: Assign<[Move.MovePlanResponse, Move.MoveStopAllOffer, Move.MoveEndPreviousOffer, Move.MoveEndPreviousResponse], [NextMove.MovePlanResponse, NextMove.MoveStopAllOffer, NextMove.MoveEndPreviousOffer, NextMove.MoveEndPreviousResponse]>;
+  readonly moveAsks: Exact<[Move.MoveStartRequest, Move.MoveStopRequest, Move.MoveStopAllRequest, Move.MoveEndPreviousRequest, Move.MoveReopenRequest], [NextMove.MoveStartRequest, NextMove.MoveStopRequest, NextMove.MoveStopAllRequest, NextMove.MoveEndPreviousRequest, NextMove.MoveReopenRequest]>;
   readonly readKeys: readonly SharedSettingKey[];
   readonly allKeys: readonly SharedSettingKey[];
 } = {
   keysExact: true, conflictCodeExact: true, claudeModeExact: true, codexModeExact: true, agentPermissionExact: true,
   catalogAssignable: true, integrationsExact: true, skillsExact: true, skillsChangeExact: true, modelsAssignable: true,
-  statuslineExact: true, coreFactsExact: true, runtimeFactsExact: true,
+  statuslineExact: true, coreFactsExact: true, runtimeFactsExact: true, moveAnswers: true, moveAsks: true,
   readKeys: NEXT_READ_KEYS, allKeys: SHARED_PREFERENCE_KEYS,
 };
 

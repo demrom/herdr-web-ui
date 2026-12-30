@@ -10,7 +10,7 @@ import * as herdr from "../herdr/client.ts";
 import { handleSessionHistoryRequest } from "../routes/session-history-routes.ts";
 import { AgentController } from "../core/agent-controller.ts";
 import { type ConversationPage, ConversationReadPending, HistoryChanged } from "../agents/common/conversation-shared.ts";
-import { codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
+import { codexDisplayedThread, codexDisplayPage, loadedCodexView, readCodexHistoryView } from "./codex-history-view.ts";
 import { codexSidebarVisible } from "../dialogs/codex-side-chat.ts";
 import { codexChatOn, codexChatShown } from "./codex-chat-shown.ts";
 import { codexDisplayProcess, codexDisplayRollout } from "../agents/codex/codex-display.ts";
@@ -177,6 +177,33 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     "  ← for agents · ? for shortcuts",
   ].join("\n");
 
+  it("keeps both link-only replies when a named fork quotes the parent ID in its opening prompt", async () => {
+    const url = "https://outline.example.org/doc/a-long-document-name-AbCdEf1234";
+    const link = `[Open the design document](${url})`;
+    writeFileSync(file(main), lines(main, ["URL please", "Clickable please"]).replace('"answer"', JSON.stringify(url)).replace('"answer"', JSON.stringify(link)));
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+    db.exec("ALTER TABLE threads ADD COLUMN title TEXT");
+    db.exec("ALTER TABLE threads ADD COLUMN name TEXT");
+    const peer = db.query("UPDATE threads SET name = ?, title = ? WHERE id = ?");
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: footer(main), truncated: false }) as never);
+    const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+    const prompt = `You are a fork of Codex session ${main}, created in a new tab.`;
+    peer.run("Investigate links", prompt, side);
+    const turns = (await display())?.turns;
+    expect(turns?.filter(turn => turn.role === "assistant").map(turn => turn.parts[0])).toMatchObject([
+      { kind: "text", text: url }, { kind: "text", text: link },
+    ]);
+    for (const title of [main, `Project · ${main} · work`, `First line\n${main}`]) {
+      peer.run("Investigate links", title, side);
+      expect(await display()).toBeNull();
+    }
+    peer.run(null, prompt, side);
+    expect(await display()).toBeNull();
+    peer.run(main, "Investigate links", side);
+    expect(await display()).toBeNull();
+  });
+
   it("matches a status ID or MCP marker across 65 threads and rejects a name collision in the last batch", async () => {
     const pane = (await herdr.sessionSnapshot()).panes[0]!;
     const writer = (await locks.heldThreadIds(home, child.pid))!.get(main)!;
@@ -208,7 +235,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     expect(await display()).toBeNull();
   });
 
-  function hiddenTui() {
+  function hiddenTui(extraLock?: string) {
     const folder = join(home, "tmp", "arg0-linux");
     const launcher = join(folder, "codex-arg0A1b2C3");
     mkdirSync(launcher, { recursive: true, mode: 0o700 });
@@ -219,6 +246,9 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       "logs, launcher = [open(path, 'a+') for path in sys.argv[1:3]]",
       "fcntl.lockf(logs, fcntl.LOCK_SH, 510, 1073741826)",
       "fcntl.flock(launcher, fcntl.LOCK_EX)",
+      "if len(sys.argv) > 4:",
+      "    extra = open(sys.argv[4], 'a+')",
+      "    fcntl.flock(extra, fcntl.LOCK_EX)",
       "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0",
       "print('ready', flush=True)",
       "input()",
@@ -229,10 +259,32 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       "fcntl.lockf(other, fcntl.LOCK_SH, 510, 1073741826)",
       "print('other', flush=True)",
       "sys.stdin.read()",
-    ].join("\n"), logs, lock, join(home, "other.sqlite")], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+    ].join("\n"), logs, lock, join(home, "other.sqlite"), ...(extraLock ? [extraLock] : [])], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
     foreground = tui.pid;
     return { tui, folder, lock, logs };
   }
+
+  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("recognizes the shared TUI holding its own SQLite maintenance lock", async () => {
+    const maintenance = join(home, ".sqlite-maintenance.lock");
+    const { tui } = hiddenTui(maintenance);
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    const read = spyOn(herdr, "paneRead").mockResolvedValue({ text: footer(main), truncated: false } as never);
+    const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
+    try {
+      expect((await tui.stdout.getReader().read()).done).toBe(false);
+      writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+      await daemon("state");
+      expect(await display()).toMatchObject({ screen: true, turns: [{ role: "user" }, { role: "assistant" }] });
+      fs.renameSync(maintenance, maintenance + ".other");
+      expect(await display(), "an unknown extra lock").toBeNull();
+      fs.symlinkSync(maintenance + ".other", maintenance);
+      expect(await display(), "a symlink to the extra lock").toBeNull();
+    } finally {
+      read.mockRestore();
+      tui.kill();
+      await tui.exited;
+    }
+  });
 
   it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("displays only the configured status thread when a hidden TUI leaves state locks to its daemon", async () => {
     const { tui, folder, lock, logs } = hiddenTui();
@@ -1076,6 +1128,36 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     expect(await display()).toBeNull();
     shown = main;
     expect(await display()).toBeNull();
+  });
+
+  it("resolves the active main thread directly and rejects a switch during a read", async () => {
+    const pane = (await herdr.sessionSnapshot()).panes[0]!;
+    using _pane = spyOn(herdr, "paneGet").mockResolvedValue(pane);
+    let screen = footer(main);
+    using _read = spyOn(herdr, "paneRead").mockImplementation(async () => ({ text: screen, truncated: false }) as never);
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["thread-id"]');
+    expect(await codexDisplayedThread("t1", foreground + 1)).toBeNull();
+    const view = await codexDisplayedThread("t1", foreground);
+    expect(view?.record).toBe(file(main));
+    expect(await view?.check()).toBe(true);
+    screen = footer(main).replace("← for agents · ? for shortcuts", "New activity · Earlier messages available.  enter/esc latest · ? shortcuts");
+    expect(await view?.check()).toBe(true);
+    screen = footer(side);
+    expect(await view?.check()).toBe(false);
+    screen = "› Ask Codex to do anything";
+    expect(await codexDisplayedThread("t1", foreground)).toBeNull();
+    for (const agent_status of ["blocked", "unknown"] as const) {
+      _pane.mockResolvedValue({ ...pane, agent_status });
+      expect(await codexDisplayedThread("t1", foreground), agent_status).toBeNull();
+    }
+    writeFileSync(join(home, "config.toml"), '[tui]\nstatus_line = ["model"]');
+    for (const agent_status of ["idle", "blocked", "unknown"] as const) {
+      _pane.mockResolvedValue({ ...pane, agent_status });
+      screen = "› Ask Codex to do anything";
+      expect(await codexDisplayedThread("t1", foreground), agent_status).toBeUndefined();
+      screen = footer(main);
+      expect(await codexDisplayedThread("t1", foreground), `${agent_status}, with an ID nobody configured`).toBeNull();
+    }
   });
 
   it("refuses ambiguous, stale or unconfigured status rows", async () => {

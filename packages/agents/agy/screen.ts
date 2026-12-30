@@ -1,0 +1,217 @@
+import type { Asked, Choice, Press, Screen } from "../agent.ts";
+import { asProse, cells, colorsUnder, dedented, joined, linesOf, numbered, paragraphs, placed, showsText, unsaidUnder } from "../screen.ts";
+
+/**
+ * Antigravity draws a dialog under a title over a rule: what it is about, what it asks, the answers with `>` at one of
+ * them, and its keys; then its status line. Only the question about a new folder has no rule.
+ */
+interface Dialog {
+  asked: Asked;
+  /** Ticks of the answers, in a question that takes several. */
+  ticks: boolean[];
+  /** The answers, then the row for own words. */
+  cursor: number;
+  /** The lines of the answer in own words, null while its line is not open. */
+  own: string[] | null;
+}
+
+const HINTS = ["← Back", "→ Next", "space Toggle", "enter Select", "enter Submit", "enter Submit All", "enter Write-in", "enter Confirm", "esc Skip", "esc Back", "tab Amend", "ctrl+g edit/expand", "ctrl+g edit/expand command", "f full diff", "ctrl+r Review"];
+/** Whether these are a dialog's keys, all of them known. The line does not wrap: what a narrow pane has no room for is not there. */
+function areKeys(line: string, pane: number): boolean {
+  const cut = Bun.stringWidth(line) >= pane - 2, [first, ...hints] = line.trim().replace(/ ·$/, "").split(" · ");
+  return (first === "↑/↓ Navigate" || /^enter Submit(?: All)?$/.test(first!)) && hints.length > 0
+    && hints.every((hint, at) => HINTS.some((known) => known === hint || cut && at === hints.length - 1 && known.startsWith(hint)));
+}
+/** Under the keys: `esc to cancel` and the model at the right, or a status line of the person's own. */
+const STATUS = /^esc to cancel\b|^\S.* · | {8,}\S/;
+const POINTER = /^( *)[>▸] /;
+/** Before a number: `> notes.txt` may be the end of a command that an answer names. */
+const NUMBERED = /^( *)[>▸] (?=\d+\. )/;
+const WRITE = "Write-in...";
+const TIP = "shift+tab to auto-approve file edits";
+const HIDDEN = /^\s*⋯ \(\d+ lines? hidden\)$/;
+
+function dialogOn(screen: Screen): Dialog | null {
+  const lines = linesOf(screen);
+  const pane = Math.max(...lines.map((line) => Bun.stringWidth(line)));
+  const keysAt = lines.findLastIndex((line) => /^ *(?:↑\/↓ Navigate|enter Submit)\b/.test(line));
+  const keys = lines[keysAt] ?? "", under = lines.slice(keysAt + 1).filter(Boolean);
+  if (keysAt < 0 || !areKeys(keys, pane) || under.length > 2 || !under.every((line) => STATUS.test(line))) return null;
+
+  const rule = lines.findLastIndex((line, at) => at > 0 && at < keysAt && /^─{8,}$/.test(line) && /^[A-Z][^.:]{0,62}$/.test(lines[at - 1]!));
+  const folder = lines.findLastIndex((line) => line === "Accessing workspace:");
+  // of a file higher than the pane the title is gone, and what is left is a part
+  const file = /· f/.test(keys), low = rule < 0 && folder < 0 && file;
+  if (rule < 0 && folder < 0 && !low) return null;
+  const body = lines.slice(Math.max(rule, folder) + 1, keysAt);
+  const editor = body.findLastIndex((line) => line === "  Your answer:"), open = keys.trimStart().startsWith("enter");
+  if (open !== editor >= 0) return null;
+
+  const list = open ? body.slice(0, editor) : body;
+  while (list.at(-1) === "") list.pop();
+  const pointer = folder > rule ? POINTER : NUMBERED;
+  const marked = list.findLastIndex((line) => pointer.test(line));
+  const plain = list.map((line) => line.replace(pointer, "$1  "));
+  const first = folder > rule ? list.findLastIndex((line) => !line) + 1 : plain.findLastIndex((line) => /^ +1\. /.test(line));
+  // a long answer goes on at the left edge, parted at a space or behind a hyphen
+  const block = plain.slice(first).join("\n").replace(/(\w-)?\n(?=\S)/g, (_, hyphen?: string) => hyphen ?? " ").split("\n");
+  const rows = folder > rule ? block.map((line) => ({ label: line.trim(), more: [], indent: 2 })) : numbered(block);
+  if (first < 0 || !rows || rows.length < 2 || marked < first || list.slice(first).filter((line) => pointer.test(line)).length !== 1) return null;
+  const cursor = plain.slice(first, marked + 1).filter((line) => folder > rule || /^ +\d+\. /.test(line)).length - 1;
+  const labels = rows.map(({ label, more, indent }) => joined([label, ...more], pane - indent));
+  const head = list.slice(0, first);
+
+  if (rule > folder && lines[rule - 1] === "Question") {
+    const [, at, all, text] = /^Question (\d+)\/(\d+): ([^]*)$/.exec(asProse(paragraphs(head), pane)) ?? [];
+    const ticks = labels.slice(0, -1).flatMap((label) => /^\[[x ]\] /.test(label) ? [label.startsWith("[x]")] : []);
+    if (!text || labels.at(-1) !== WRITE || (ticks.length > 0 && ticks.length !== labels.length - 1)) return null;
+    return {
+      ticks, cursor, own: open ? body.slice(editor + 1).filter(Boolean).map((line) => line.replace(/^ {2}(?:> )?/, "")) : null,
+      asked: { text, about: null, ...placed(Number(at), Number(all)), many: ticks.length > 0, write: true, prose: true, options: options(labels.slice(0, -1).map((label) => label.replace(/^(?:\[[x ]\]|✓) /, ""))) },
+    };
+  }
+  if (open || labels.includes(WRITE)) return null;
+  const on = { ticks: [], cursor, own: null };
+  if (folder > rule) {
+    const [place, question, ...note] = paragraphs(head);
+    return place && question ? { ...on, asked: { text: joined([...question, ...note.flat()]), about: place.join("\n"), many: false, write: false, options: options(labels) } } : null;
+  }
+  while (head.at(-1) === "") head.pop();
+  // the question stands at the left edge, and all that it is about is indented or parted from it
+  const asks = head.findLastIndex((line) => !/^\S/.test(line)) + 1;
+  const text = joined(head.slice(asks));
+  if (!text.endsWith("?")) return null;
+  const about = head.slice(0, asks).filter((line) => line.trim() !== TIP && line !== "Requesting permission for:");
+  while (about.at(-1) === "") about.pop();
+  // Dots stand for the rest of a command that fills its part of the pane: those of `go test ./...` are its own. A path is cut
+  // where the pane ends, which leaves out the counts behind it
+  const path = about.find(Boolean) ?? "", dots = !file && about.filter(Boolean).length > 2 && about.at(-1)!.endsWith("...");
+  if (dots) about.push(about.pop()!.slice(0, -3));
+  const short = dots || file && Bun.stringWidth(path) >= pane && !/\S {2}[+-]/.test(path);
+  const cut = low || short || about.some((line) => HIDDEN.test(line));
+  return {
+    ...on,
+    asked: { text, about: paragraphs(about.filter((line) => !HIDDEN.test(line))).map(dedented).join("\n\n").trimStart() || null, ...cut ? { cut } : {}, many: false, write: false, options: options(labels) },
+  };
+}
+
+const options = (labels: readonly string[]): Asked["options"] => labels.map((label, at) => ({ id: String(at + 1), label, detail: null }));
+
+export const question = (screen: Screen): Asked | null => dialogOn(screen)?.asked ?? null;
+
+export function press(screen: Screen, { options: ids, text }: Choice): Press | null {
+  const dialog = dialogOn(screen);
+  if (!dialog) return null;
+  const { asked, ticks, cursor, own } = dialog, write = asked.options.length;
+  const at = JSON.stringify([cursor, ticks, own]);
+  const chosen = ids.map((id) => asked.options.findIndex((option) => option.id === id));
+  if (chosen.includes(-1) || (text && !asked.write) || (asked.many ? chosen.length === 0 && !text : chosen.length !== (text ? 0 : 1))) return null;
+  const to = (row: number, key: string, last?: true): Press => row === cursor ? { at, key, ...last ? { last } : {} } : { at, key: row > cursor ? "down" : "up" };
+
+  const other = asked.many ? ticks.findIndex((tick, row) => tick !== chosen.includes(row)) : -1;
+  if (own) {
+    // its line holds one line, and words somebody typed there in the terminal stay
+    if (!text || other >= 0) return null;
+    return own.length === 0 ? { at, text: text.replace(/\s*\n\s*/g, " ") } : showsText(own, text) ? { at, key: "enter", last: true } : null;
+  }
+  if (other >= 0) return to(other, "space");
+  if (text) return to(write, "enter");
+  // Enter hands all ticks in from any row but the one for own words
+  return asked.many ? to(Math.min(cursor, write - 1), "enter", true) : to(chosen[0]!, "enter", true);
+}
+
+/** What its empty line says of the mode it is in, in the colour of the status line under it. */
+const MODE = /^(?:Auto|Accept-edits|Plan|Best-of-N) mode: /;
+
+const RULE = /^─{8,}$/;
+const SIGN = /^[>!](?: |$)/;
+/**
+ * Where the line stands, between two rules as wide as the pane: its first row, and the one behind its last. What goes on besides,
+ * as commands in the background or a swarm, stands under it in parts of indented rows (`more`), each with a rule of its own,
+ * whatever they say. `away`: the pointer is at one of those, which then has the sign and the keys. Anything else down there lies over the line.
+ */
+function place(lines: readonly string[]): { from: number; end: number; more: boolean; away: boolean } | null {
+  const last = lines.findLastIndex((line) => RULE.test(line)), under = lines.slice(last + 1).filter(Boolean);
+  if (last < 0 || under.length === 0 || under.length > 3 || areKeys(under[0]!, Bun.stringWidth(lines[last]!))) return null;
+  // the rule over what somebody said is a little shorter
+  const rules = lines.flatMap((line, at) => line === lines[last] ? [at] : []), parts = rules.slice(1).map((end, at) => lines.slice(rules[at]! + 1, end));
+  const isMore = (rows: readonly string[]): boolean => rows.every((line) => /^(?: +|> )\S/.test(line));
+  let away = false;
+  for (let at = parts.length - 1; at >= 0; at--) {
+    const rows = parts[at]!, over = parts.slice(0, at).findLast((rows) => !isMore(rows) || SIGN.test(rows[0] ?? ""));
+    // one with the pointer at it has a line over it, and is never empty
+    if (SIGN.test(rows[0] ?? "") && (rows[0]!.length === 1 || !SIGN.test(over?.[0] ?? ""))) return { from: rules[at]! + 1, end: rules[at + 1]!, more: at < parts.length - 1, away };
+    if (!isMore(rows)) return null;
+    away ||= rows.some((line) => line.startsWith(">"));
+  }
+  return null;
+}
+
+const KEYS = /^ *(?:Keyboard: |↑\/↓ Navigate\b|enter Submit\b)/;
+/** What its status row says at the left. A narrow pane cuts that. */
+const isHint = (words = ""): boolean => words.length > 6 && ["? for shortcuts", "esc to cancel", "Press up to edit queued messages"].some((hint) => hint.startsWith(words));
+/**
+ * What its own status row says at the right. That row stands under its line, or under the keys of what lies over that, and nowhere
+ * else: the same words in a dialog, in what a command printed or in a status line of the person's own are none of it.
+ */
+export function status(screen: Screen): string | null {
+  const lines = linesOf(screen), over = lines.findLastIndex((line) => /^─{8,}$/.test(line) || KEYS.test(line));
+  if (over < 0 || !KEYS.test(lines[over]!) && !place(lines)) return null;
+  const rows = lines.slice(over + 1).filter(Boolean).map((line) => line.split(/ {2,}/));
+  // with nothing at the left it is the first one
+  return (rows.findLast((parts) => isHint(parts.find(Boolean))) ?? rows.slice(0, 1).find(([left]) => left === ""))?.at(-1) ?? null;
+}
+
+/**
+ * A stopped job can leave its rule and prompt above the live one. Once the live
+ * line has words, it looks just like a pointer in a task tray. Only during a
+ * paste do we know where the empty prompt stood. Require its entire surroundings
+ * to stay put, apart from the shortcuts hint that disappears while typing.
+ */
+export function pasted(before: Screen, screen: Screen, words: string): boolean | undefined {
+  const now = linesOf(screen);
+  // A paste can fill the pane. With a rule still visible, a matching suffix
+  // could just be the model or effort in the footer.
+  if (!now.some(line => RULE.test(line))) return undefined;
+  const prior = linesOf(before), at = place(prior);
+  if (!at || at.away || at.end !== at.from + 1 || prior[at.from] !== ">") return false;
+  if (!prior.slice(0, at.from).every((line, i) => line === now[i])) return false;
+  const frame = now.slice(at.from - 1), prompt = place(frame);
+  if (!prompt || prompt.away || prompt.from !== 1 || prompt.more !== at.more) return false;
+  const footer = (lines: string[]) => lines.join("\n").trimEnd();
+  const under = footer(prior.slice(at.end)).replace(/\n\? for shortcuts(?= )/, hint => "\n" + " ".repeat(hint.length - 1));
+  if (footer(frame.slice(prompt.end)) !== under) return false;
+  // AGY aligns continuation rows under the text after "> ". A separator
+  // in the message is still a continuation row, not an editor boundary.
+  const rows = words.trimEnd().split(/\r?\n/);
+  return words.trim() !== "" && prompt.end === rows.length + 1 &&
+    rows.every((row, i) => frame[i + 1] === ((i ? "  " : "> ") + row).trimEnd());
+}
+
+export function input(screen: Screen): "empty" | "draft" | null {
+  const typed = written(screen);
+  return typed === null ? null : typed === "" ? "empty" : "draft";
+}
+
+/** Only the hints under the current prompt count. A command may print the very same words. */
+export function activity(screen: Screen): { working: boolean; count: number } | null {
+  const lines = linesOf(screen);
+  if (!place(lines)) return null;
+  const hint = lines.slice(lines.findLastIndex((line) => RULE.test(line)) + 1).find(Boolean)?.trim() ?? "";
+  if (!/^(?:\? for shortcuts|esc to cancel|Press up to edit queued messages)\b/.test(hint)) return null;
+  return { working: !hint.startsWith("?"), count: Number(/ · (\d+) task\(s\) · \/tasks\b/.exec(hint)?.[1] ?? 0) };
+}
+
+/** All that somebody typed into its line; null where that is not on the screen. */
+export function written(screen: Screen): string | null {
+  const lines = linesOf(screen), at = place(lines);
+  if (!at || at.away) return null;
+  const typed = lines.slice(at.from, at.end).join("\n");
+  if (typed.startsWith("!")) return typed;
+  const words = typed.slice(1).trim(), under = colorsUnder(screen);
+  const isMode = MODE.test(words) && screen.split(/\r?\n/).slice(at.from, at.end).flatMap(cells).filter(({ char }) => char.trim()).slice(1).every(({ color }) => under.has(color));
+  return isMode ? "" : words;
+}
+
+/** Where something goes on under the line, somebody has asked for that. */
+export const unsaid = (terminal: string): string | null => written(terminal) === null || place(linesOf(terminal))!.more ? null : unsaidUnder(terminal, /^(?: *[▄▀]+)* *Antigravity CLI \d[\d.]*$/, /^ *(?:>(?! *\/)(?: |$)|[✦●■] )/);

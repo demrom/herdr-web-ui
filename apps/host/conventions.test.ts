@@ -7,7 +7,7 @@ import { parseSourceFile } from "../../scripts/ts-api.ts";
 
 // The top-level folders, by role (scripts/ratchets/roots.json), each named by its home: a move of a folder changes
 // roots.json and nothing here. A file of a role with several folders is found with within().
-const { host, hc, web, shared, scripts, site, telemetry, integrations, native, crates } = HOME;
+const { host, hc, web, shared, scripts, telemetry, integrations, native, crates } = HOME;
 /** herdr-core's socket transport, in whichever folder of hc holds it. */
 const SOCKET_TRANSPORT = within(hc, "socket-transport.ts");
 /** `path` in each folder of `role` that has it: the plugin's launcher stays in scripts/ for the installs that start it there. */
@@ -73,7 +73,7 @@ describe("PTY sidecar boundary", () => {
   const LOAD = needs("node-pty", /\bfrom\s*["'](?:@lydell\/)?node-pty[^"']*["']|\bimport\s*\(?\s*["'](?:@lydell\/)?node-pty[^"']*["']|\b(?:require|createRequire\s*\([^()]*(?:\([^()]*\))?[^()]*\))\s*\(\s*["'](?:@lydell\/)?node-pty[^"']*["']/);
 
   // every folder that runs under Bun, by role, so a move of the host, the hc package or the plugin keeps them scanned
-  const scanned = (): string[] => [...under([host, hc, web, shared, scripts, site, telemetry], "**/*.{ts,tsx,mjs,cjs,js}"), `${posix.dirname(web)}/vite.config.ts`]
+  const scanned = (): string[] => [...under([host, hc, web, shared, scripts, telemetry], "**/*.{ts,tsx,mjs,cjs,js}")]
     .filter((file) => file !== `${host}/conventions.test.ts`);
 
   it("reads the PTY host's code and the plugin wherever they sit", () => {
@@ -308,6 +308,7 @@ describe("herdr socket", () => {
     [`${host}/services/machines/runtime-move-lock.ts`]: "the herdr-core move's own lock socket, not herdr's: asks which Ovis server holds it",
     [`${host}/agents/omo/omo-control.ts`]: "OmO's own terminal-control socket, the one the pane's OmO process listens on, not herdr's: one request per connection",
     [`${host}/pane-models/pi-model.ts`]: "Ovis's pi extension's own socket in the pane's pi process, not herdr's: one model change per connection, told to the ledger once connected",
+    [`${host}/services/browser/own-far.ts`]: "Ovis's own socket for the extension in a Chrome of this PC, not herdr's: a port of 127.0.0.1 leads to it, as ssh makes one on another computer",
   };
 
   it(`opens herdr's socket only in ${host}/herdr/legacy/socket.ts`, () => {
@@ -546,7 +547,7 @@ describe(`${host}/core/`, () => {
 
   it(`is imported from outside only through ${host}/core/index.ts`, () => {
     // every folder the server is imported from, by role, so a move of telemetry or the integrations keeps them scanned
-    const outside = [...new Set(under([host, hc, web, shared, scripts, site, telemetry, integrations], "**/*.{ts,tsx,mjs,js}"))]
+    const outside = [...new Set(under([host, hc, web, shared, scripts, telemetry, integrations], "**/*.{ts,tsx,mjs,js}"))]
       .filter((file) => !file.startsWith(`${host}/core/`) && !isTestCode(file));
     fail(outside.flatMap((file) => {
       const code = read(file);

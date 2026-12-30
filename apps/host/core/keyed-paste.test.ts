@@ -319,14 +319,15 @@ describe("a message to Codex on Windows", () => {
     expect(rig.codex.keys).toEqual(["Enter"]);
   });
 
-  it.each(["linux", "darwin"] as const)("costs nothing on %s: no look at the box, and no wait", async (platform) => {
+  it.each(["linux", "darwin"] as const)("costs one look for an open editor before each write on %s, and no wait for the box", async (platform) => {
     using rig = setup({ platform, submitDelayMs: 0 });
     // no box at all
     rig.codex.over = `› ${HINT}\n\n  gpt-6.1 default · /work`;
     const sent = await rig.send();
     expect(sent).toMatchObject({ ok: true });
     expect(rig.codex.keys).toEqual(["Enter"]);
-    expect(rig.reads.limited).toBe(0);
+    // before the text and before Enter (target-guard.ts)
+    expect(rig.reads.limited).toBe(2);
   });
 
   describe("on another PC, reached through this one's herdr-core", () => {
@@ -483,7 +484,7 @@ describe("a message to Codex on Windows", () => {
         expect(await rig.send(LONG, delivery)).toMatchObject({ ok: true });
         expect(rig.prompted).toEqual(delivery === "immediate" ? [LONG] : []);
         expect(rig.codex.keys).toEqual(delivery === "immediate" ? [] : ["Enter"]);
-        expect([rig.reads.limited, rig.far.asked]).toEqual([0, 0]);
+        expect([rig.reads.limited, rig.far.asked]).toEqual([delivery === "immediate" ? 0 : 2, 0]);
         mock.restore();
       }
     });
@@ -540,7 +541,8 @@ describe("a message to Codex on Windows", () => {
       "gets its Enter once the box shows what the server cannot take (%j, %s)", async (text, delivery) => {
         using rig = served();
         expect(await rig.send(text, delivery)).toMatchObject({ ok: true });
-        expect([rig.codex.sent.map((sent) => sent.trimEnd()), rig.codex.text, rig.codex.keys]).toEqual([[text], "", ["Enter"]]);
+        // one that begins with "!" goes as words, behind a space
+        expect([rig.codex.sent.map((sent) => sent.trimEnd()), rig.codex.text, rig.codex.keys]).toEqual([[text === "!dir" ? " !dir" : text], "", ["Enter"]]);
         expect([rig.prompted, rig.asked]).toEqual([[], []]);
       });
 
@@ -649,18 +651,18 @@ describe("a message to Codex on Windows", () => {
       ["as it was", LONG, () => {}],
       ["with the view scrolled up", LONG, (codex: WindowsCodex) => { codex.scrolled = "an earlier answer\nof some rows"; }],
       ["without colours", LONG, (codex: WindowsCodex) => { codex.plain = true; }],
-      ["as a shell command", "!dir", () => {}],
+      ["with the mark of a shell command", "!dir", () => {}],
       ["with a number", "1. do this", () => {}],
     ] as const)("is refused while it is still there (%s), and goes once after the box was cleared", async (_, text, look) => {
       using rig = setup({ speed: 8 });
-      const again = await leftThere(rig, text);
+      const again = await leftThere(rig, text), typed = text === "!dir" ? " !dir" : text;
       look(rig.codex);
       for (const id of [2, 3]) expect(await again(id)).toMatchObject({ ok: false, code: "input_draft" });
-      expect(rig.codex.text).toBe(text);
+      expect(rig.codex.text).toBe(typed);
       expect(rig.codex.keys).toEqual(["Enter"]);
       rig.codex.text = "";
       expect(await again(4)).toMatchObject({ ok: true });
-      expect(rig.codex.sent).toEqual([text]);
+      expect(rig.codex.sent).toEqual([typed]);
     });
   });
 

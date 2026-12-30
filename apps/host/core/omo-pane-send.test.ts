@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { firstLine } from "../platform/process.test-helpers.ts";
 import { HerdrError } from "../herdr/client.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import { processStartedAt } from "../platform/process-start.ts";
-import { createSubmitText } from "./composer.ts";
+import { createSubmitText, messageForBox, runsBang } from "./composer.ts";
 
 let root: string;
 let listener: ReturnType<typeof Bun.listen>;
@@ -69,20 +70,6 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stdout.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (!text.includes("\n")) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`the fixture's stdout ended before a full line: ${JSON.stringify(text)}`);
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
-  return text;
-}
-
 async function heldOmo(): Promise<{ pid: number; argv: string[]; cwd: string }> {
   const agentDir = join(root, "agent");
   // Keep the process that signals ready: another exec can make /proc/<pid>/environ
@@ -141,6 +128,27 @@ it("sends into a Claude-labelled omo pane without Claude's draft refusal, and st
   expect(refused).toBeInstanceOf(HerdrError);
   expect((refused as HerdrError).code).toBe("input_draft");
   expect(calls.some((call) => call.method === "agent.prompt")).toBeFalse();
+});
+
+it("sends what begins with ! into a Claude-labelled omo pane as words for OmO, and into a real Claude pane as words for Claude", async () => {
+  screens["w:p1"] = readFileSync(join(import.meta.dir, "../fixtures/input-rows/omo/draft-empty-119.ansi"), "utf8");
+  panes["w:p1"] = { agent: "claude", process: [await heldOmo()] };
+  await submitter()("w:p1", "!ls", "!ls", Date.now());
+  expect(calls.filter((call) => call.method === "agent.prompt").map((call) => call.params.text)).toEqual(["\u200b!ls"]);
+  expect(await runsBang("w:p1", "claude", "!ls")).toBe("omo");
+  panes["w:p2"] = { agent: "claude", process: [{ pid: 2147483646, argv: ["/usr/bin/claude"], cwd: root }] };
+  expect(await runsBang("w:p2", "claude", "!ls")).toBe("claude");
+  // as npm installs it, and as its version runs
+  for (const argv of [["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"], ["/home/sam/.local/share/claude/versions/2.1.358"], ["Claude", "42"]]) {
+    panes["w:p2"] = { agent: "claude", process: [{ pid: 2147483646, argv, cwd: root }] };
+    expect([argv, await runsBang("w:p2", "claude", "!ls")]).toEqual([argv, "claude"]);
+  }
+  // where a program feeds it, or none can be seen, as on another machine, nobody knows, so nothing is sent; any other message, and any other agent, goes as before
+  panes["w:p2"] = { agent: "claude", process: [{ pid: 2147483646, argv: ["claude", "-p", "--input-format", "stream-json"], cwd: root }] };
+  expect(await runsBang("w:p2", "claude", "!ls")).toBeNull();
+  panes["w:p2"] = { agent: "claude", process: [] };
+  expect([await runsBang("w:p2", "claude", "!ls"), await runsBang("w:p2", "claude", "ls"), await runsBang("w:p2", "codex", "!ls")]).toEqual([null, "claude", "codex"]);
+  expect(() => messageForBox("claude", "!ls", null)).toThrow("may be run as a command");
 });
 
 it("refuses a send to a Claude-labelled omo pane over text typed in OmO's box, typing nothing", async () => {

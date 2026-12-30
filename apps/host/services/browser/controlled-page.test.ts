@@ -5,16 +5,15 @@ import { type Browser, comes, openTab } from "./controlled-page.ts";
 /** A browser that is no process of this server's, and is reached by no pipe: it answers each call at once, with nothing. */
 function browserOf() {
   const asked: string[] = [], left: number[] = [];
-  const cdp: Cdp = new Cdp((message) => {
-    const { id, method, sessionId } = JSON.parse(message) as { id: number; method: string; sessionId?: string };
+  const cdp: Cdp = new Cdp(({ id, method, sessionId }) => {
     asked.push(`${method}${sessionId ? ` ${sessionId}` : ""}`);
-    queueMicrotask(() => cdp.hears(JSON.stringify({ id, result: {} })));
+    queueMicrotask(() => cdp.takes({ id: id!, result: {} }));
   });
   const browser: Browser = {
     cdp, mac: false, tabs: new Set(), exits: new Set(), downloads: { begins: () => undefined, saves: () => false },
     makes: async () => ({ page: { targetId: "page", sessionId: "on page" }, screen: { sharp: false, ratio: 1, shows: () => undefined }, context: undefined, leaves: (windows) => { left.push(windows.length); } }),
   };
-  return { browser, asked, left, tells: (method: string, params: Record<string, unknown>, sessionId?: string) => cdp.hears(JSON.stringify({ method, params, sessionId })) };
+  return { browser, asked, left, tells: (method: string, params: Record<string, unknown>, sessionId?: string) => cdp.takes({ method, params, ...sessionId && { sessionId } }) };
 }
 
 it("drives a page of whichever browser has it, by its protocol alone: what it shows and of what, the windows that it opens, and its end", async () => {
@@ -33,6 +32,17 @@ it("drives a page of whichever browser has it, by its protocol alone: what it sh
   expect([page.front().targetId, page.windows().length, asked.slice(-2)]).toEqual(["window", 1, ["Runtime.runIfWaitingForDebugger on stranger", "Target.closeTarget"]]);
   page.close();
   expect([left, ends, browser.tabs.size, browser.exits.size]).toEqual([[2], ["closed"], 0, 0]);
+});
+
+it("says why a window of its own was closed, where that led to what may not be there, and nothing where that has ended as any does", async () => {
+  const { browser, tells } = browserOf(), page = await openTab(browser, { onFrame: () => undefined, onExit: () => { throw new Error("the page is there still"); } }, false, () => undefined);
+  const closes = (barred?: string): string | undefined => {
+    comes(browser, { targetId: "window", sessionId: "on window", openerId: "page" });
+    tells("Target.targetDestroyed", { targetId: "window", ...barred && { barred } });
+    expect([page.front(), page.windows()]).toEqual([page, []]);
+    return page.note()?.kind;
+  };
+  expect([closes(), closes("near"), closes("warned")]).toEqual([undefined, "near", "warned"]);
 });
 
 it("hears once that its browser is gone", async () => {

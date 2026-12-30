@@ -23,6 +23,8 @@ interface Entry {
   checkedTick: number;
   check: { next: number; version: HistoryVersion; at: number; tick: number } | null;
   checkedAt: number;
+  /** How much of it the last reading from its first byte took, begun at `checkedAt`: what is appended since moves no check away. */
+  whole: number;
   lastGrewAt: number;
   dirtySince: number;
   scanNext: boolean;
@@ -30,6 +32,8 @@ interface Entry {
   wanted: number;
   waiters: number;
   ends: HistoryEnd[];
+  /** The commands the last caller had not seen end (claudeSubagentState's `needed`): their ends outlast MAX_ENDS. */
+  needed: ReadonlyMap<string, number>;
   queued: boolean;
   listeners: Set<() => void>;
   failures: number;
@@ -58,6 +62,28 @@ const CHECK_INTERVAL_MS = 5000;
  * prefix within MAX_UNVERIFIED_MS (15 s) so a mid-file rewrite cannot stay hidden indefinitely.
  */
 const MAX_UNVERIFIED_MS = 15_000;
+/**
+ * A whole check reads a record from its first byte, and nobody waits for the one a watch asks for after a growth. So
+ * a watch's whole check of a long record begins no sooner than the bytes past `free` of the last one, of any record,
+ * take at `perMs`: all of them together read a megabyte a second. 5 to 15 s after every growth, as a record up to
+ * `free` is checked still, a record of 600 MB was read whole six times in half a minute while its agent worked.
+ * Between two whole checks an end is told only with its own line read again (evidence), whoever asks for the tasks is
+ * given a whole check at once (waiters), and a record that shrank, was replaced or changed at its length starts over
+ * at once (commandHistory): what comes later is the finding of a record that was written over somewhere else while it
+ * also grew.
+ */
+const wholeChecks = { free: 64 * 1024 * 1024, perMs: 1024 * 1024 / 1000 };
+export function paceWholeChecksForTests(free: number, perMs: number): () => void {
+  const was = { ...wholeChecks };
+  Object.assign(wholeChecks, { free, perMs });
+  return () => { Object.assign(wholeChecks, was); };
+}
+/** How long the reading of so much of a record is paid for. */
+const paid = (bytes: number): number => Math.max(0, bytes - wholeChecks.free) / wholeChecks.perMs;
+/** Since when and until when the last whole check of a long record is paid for. A clock set back to before its beginning ends that. */
+let paidFrom = -Infinity, paidUntil = -Infinity;
+/** Before then a watch's whole check does not begin: the last one of any long record, and this one's own reading (its first is its scan). */
+const pacedAt = (entry: Entry, now: number): number => entry.waiters > 0 || entry.offset <= wholeChecks.free ? -Infinity : Math.max(now < paidFrom ? -Infinity : paidUntil, entry.checkedAt + paid(entry.whole));
 /**
  * A same-size rewrite within one filesystem timestamp tick keeps the version (on Windows it often
  * does: two writes a millisecond apart share mtime and ctime). A check vouches for a version it saw
@@ -93,7 +119,7 @@ const sameVersion = (a: HistoryVersion, b: HistoryVersion): boolean => a.id === 
 const checkedNow = (entry: Entry): boolean => entry.checked !== null && sameVersion(entry.checked, entry.version)
   && entry.checkedFrom - entry.checked.mtimeMs >= RACY_MS && Date.now() >= entry.checkedFrom;
 
-export function commandHistory(path: string, limit: number, schedule = true, needed?: ReadonlySet<string>, since = Infinity): HistoryEvidence | null {
+export function commandHistory(path: string, limit: number, schedule = true, needed?: ReadonlyMap<string, number>, since = Infinity): HistoryEvidence | null {
   const version = historyVersion(path);
   if (version === null) return null;
   let entry = entries.get(path);
@@ -107,7 +133,7 @@ export function commandHistory(path: string, limit: number, schedule = true, nee
     }
     entry = {
       path, session: basename(path, ".jsonl"), version, limit, offset: 0, skipping: false, cutAt: null, spans: [], checked: null, checkedThrough: 0, checkedFrom: -Infinity, checkedTick: -Infinity, check: null,
-      checkedAt: -Infinity, lastGrewAt: -Infinity, dirtySince: -Infinity, scanNext: false, checks: 0, wanted: 0, waiters: 0, ends: [], queued: false, listeners: new Set(), failures: 0, retryAt: 0, timer: null, turns: 0, restarts: 0, leasing: null,
+      checkedAt: -Infinity, whole: 0, lastGrewAt: -Infinity, dirtySince: -Infinity, scanNext: false, checks: 0, wanted: 0, waiters: 0, ends: [], needed: new Map(), queued: false, listeners: new Set(), failures: 0, retryAt: 0, timer: null, turns: 0, restarts: 0, leasing: null,
     };
   }
   entries.set(path, entry);
@@ -119,12 +145,13 @@ export function commandHistory(path: string, limit: number, schedule = true, nee
   }
   entry.version = version;
   entry.limit = Math.max(entry.limit, limit);
+  if (needed !== undefined) entry.needed = needed;
   const found = evidence(entry, limit, needed, since);
   if (schedule) enqueue(entry);
   return found;
 }
 
-function evidence(entry: Entry, limit: number, needed: ReadonlySet<string> | undefined, since: number): HistoryEvidence {
+function evidence(entry: Entry, limit: number, needed: ReadonlyMap<string, number> | undefined, since: number): HistoryEvidence {
   const wanted = needed === undefined ? entry.ends : entry.ends.filter((end) => needed.has(end.id));
   const checked = entry.checked !== null && entry.checkedThrough >= entry.offset;
   // a rewrite that also grew the transcript passes sameHistory, and a same-size one within a
@@ -263,7 +290,7 @@ function due(entry: Entry, now: number): "scan" | "check" | number | null {
     if (entry.waiters > 0 || entry.scanNext) return "scan";
     const doubtful = (entry.cutAt !== null && entry.offset < entry.cutAt) || (entry.checked !== null && entry.checkedFrom - entry.checked.mtimeMs < RACY_MS);
     const dirtyAt = entry.dirtySince > now ? now : entry.dirtySince;
-    const overdue = entry.spans.length > 0 && dirtyAt !== -Infinity && now >= Math.max(entry.checkedAt + CHECK_INTERVAL_MS, dirtyAt + (doubtful ? CHECK_INTERVAL_MS : MAX_UNVERIFIED_MS));
+    const overdue = entry.spans.length > 0 && dirtyAt !== -Infinity && now >= Math.max(entry.checkedAt + CHECK_INTERVAL_MS, dirtyAt + (doubtful ? CHECK_INTERVAL_MS : MAX_UNVERIFIED_MS), pacedAt(entry, now));
     return overdue ? "check" : "scan";
   }
   if (entry.checked !== null && entry.checkedThrough >= entry.offset && sameVersion(entry.checked, entry.version)) {
@@ -274,17 +301,17 @@ function due(entry: Entry, now: number): "scan" | "check" | number | null {
     // otherwise hold it back for good
     const waited = entry.waiters > 0 && entry.checks < entry.wanted;
     const tickPast = entry.checked.mtimeMs + RACY_MS;
-    const at = Math.min(waited ? tickPast : Math.max(entry.checkedAt + CHECK_INTERVAL_MS, tickPast), Math.max(entry.checkedAt, entry.checkedFrom) + CHECK_INTERVAL_MS);
+    const at = Math.max(Math.min(waited ? tickPast : Math.max(entry.checkedAt + CHECK_INTERVAL_MS, tickPast), Math.max(entry.checkedAt, entry.checkedFrom) + CHECK_INTERVAL_MS), pacedAt(entry, now));
     return now >= at ? "check" : at;
   }
   if (entry.checked === null || entry.checkedThrough < entry.offset || (entry.waiters > 0 && entry.checks < entry.wanted)) return "check";
   if (entry.checkedFrom - entry.checked.mtimeMs < RACY_MS || now < entry.checkedFrom || (entry.cutAt !== null && entry.offset < entry.version.size)) {
-    const at = Math.max(entry.checkedAt, entry.checkedFrom) + CHECK_INTERVAL_MS;
+    const at = Math.max(Math.max(entry.checkedAt, entry.checkedFrom) + CHECK_INTERVAL_MS, pacedAt(entry, now));
     return now >= at ? "check" : at;
   }
   const grewAt = entry.lastGrewAt > now ? now : entry.lastGrewAt;
   const dirtyAt = entry.dirtySince === -Infinity || entry.dirtySince > now ? grewAt : entry.dirtySince;
-  const at = Math.max(entry.checkedAt + CHECK_INTERVAL_MS, Math.min(grewAt + CHECK_INTERVAL_MS, dirtyAt + MAX_UNVERIFIED_MS));
+  const at = Math.max(entry.checkedAt + CHECK_INTERVAL_MS, Math.min(grewAt + CHECK_INTERVAL_MS, dirtyAt + MAX_UNVERIFIED_MS), pacedAt(entry, now));
   return now >= at ? "check" : at;
 }
 
@@ -381,6 +408,7 @@ async function step(entry: Entry): Promise<void> {
             entry.checkedThrough = 0;
             entry.checkedFrom = Date.now();
             entry.checkedAt = entry.checkedFrom;
+            entry.whole = Math.max(entry.limit, entry.version.size);
             entry.checkedTick = performance.now();
           }
           const extendsChecked = entry.checked !== null && sameVersion(entry.checked, now) && entry.checkedThrough === entry.offset;
@@ -409,7 +437,9 @@ async function step(entry: Entry): Promise<void> {
             rest = null;
           } else {
             scan(entry, bytes, arrived < stop || !file.waited() ? stop : arrived + SLICE_MS);
-            if ((extendsChecked || extendsAppended) && sameVersion(after, now)) entry.checkedThrough = entry.offset;
+            // a record that grew under the read is as good as one that grew before it: what was read stood before what came. One
+            // that changed otherwise may be written over: it is read whole at once
+            if ((extendsChecked || extendsAppended) && sameHistory(now, after)) entry.checkedThrough = entry.offset;
           }
         } else if (work === "check") {
           rest = null;
@@ -518,9 +548,18 @@ function trimEnds(entry: Entry): void {
     if (end.to <= entry.limit) prefix.push(end);
     else tail.push(end);
   }
-  if (prefix.length > MAX_ENDS) prefix.splice(0, prefix.length - MAX_ENDS);
-  if (tail.length > MAX_ENDS) tail.splice(0, tail.length - MAX_ENDS);
-  entry.ends = [...prefix, ...tail];
+  entry.ends = [...newest(prefix, entry.needed), ...newest(tail, entry.needed)];
+}
+
+/**
+ * The last MAX_ENDS of `ends`, and the end of any command still asked for wherever it lies: a session that ran thousands
+ * of background commands (one Claude with many subagents) would otherwise lose the end of a long-running one, which then
+ * counted as running for good.
+ */
+function newest(ends: HistoryEnd[], needed: ReadonlyMap<string, number>): HistoryEnd[] {
+  if (ends.length <= MAX_ENDS) return ends;
+  const cut = ends.length - MAX_ENDS;
+  return ends.filter((end, at) => at >= cut || end.at >= (needed.get(end.id) ?? Infinity));
 }
 
 function terminals(entry: Entry, bytes: Buffer, from: number, to: number, stop: number): number {
@@ -541,7 +580,13 @@ function terminals(entry: Entry, bytes: Buffer, from: number, to: number, stop: 
 }
 
 async function check(entry: Entry, file: TranscriptFile, now: HistoryVersion, stop: number): Promise<boolean> {
-  if (entry.check === null) { entry.checkedAt = Date.now(); entry.check = { next: 0, version: now, at: entry.checkedAt, tick: performance.now() }; entry.checks++; }
+  if (entry.check === null) {
+    entry.checkedAt = Date.now();
+    entry.check = { next: 0, version: now, at: entry.checkedAt, tick: performance.now() };
+    entry.checks++;
+    entry.whole = entry.offset;
+    if (entry.whole > wholeChecks.free) [paidFrom, paidUntil] = [entry.checkedAt, entry.checkedAt + paid(entry.whole)];
+  }
   const pass = entry.check;
   while (pass.next < entry.spans.length) {
     const start = pass.next === 0 ? 0 : entry.spans[pass.next - 1]!.end;
@@ -585,6 +630,7 @@ async function check(entry: Entry, file: TranscriptFile, now: HistoryVersion, st
 
 export function resetCommandHistory(): void {
   generation++;
+  paidFrom = paidUntil = -Infinity;
   cancel.abort();
   cancel = new AbortController();
   for (const entry of [...entries.values()]) discard(entry);

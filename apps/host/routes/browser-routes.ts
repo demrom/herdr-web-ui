@@ -7,7 +7,7 @@ import {
   BROWSER_PANEL_ID, BROWSER_PANELS_PATH, FOR_PANE_HEADER,
   type BrowserPanelClosed, type BrowserPanelDisplay, type BrowserPanelList, type BrowserPanelOpened,
 } from "../../../packages/protocol/browser-panel.ts";
-import {
+import { isOwnBrowser,
   ACT_SEGMENT, CONTROL_SEGMENT, HAND_BACK_SEGMENT, HAND_OVER_SEGMENT, INPUT_SEGMENT, KEY_HEADER, NO_REASON, agentAction, handOverReason, personInput,
   type ActionResult, type BrowserControl, type ControlStarted, type ControlState,
 } from "../../../packages/protocol/browser-control.ts";
@@ -16,12 +16,14 @@ import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
 import { deviceAuthorizationValue } from "../services/access/auth.ts";
 import { isJsonObject, jsonResponse, setRequestRoute } from "../platform/http.ts";
-import { ActionFailed, type BrowserControls } from "../services/browser/browser-control.ts";
+import type { BrowserControls } from "../services/browser/browser-control.ts";
 import { BrowserPanelRefused, type BrowserPanels } from "../services/browser/browser-panels.ts";
+import { ActionFailed } from "../services/browser/page-acts.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const fail = (code: string, message: string, status: number): Response => jsonResponse({ error: { code, message } }, status, NO_STORE);
+const OWN_SECONDS = 150;
 const OPEN_FIELDS = new Set(["machine_id", "pane_id", "url", "profile", "placement"]);
 
 /**
@@ -45,7 +47,7 @@ const fromHere = ({ ctx, loopback, forwarded }: RouteRequest): boolean => loopba
 /**
  * Whether a request may be an agent's, which is told nothing of a page a person holds and does not close it under them:
  * one that names an SDK caller, or one from this PC that no window sent. A window's read carries no Origin, but the
- * app's client numbers each of its requests (next/bridge/lib/api-request-id.ts).
+ * app's client numbers each of its requests (apps/web/bridge/lib/api-request-id.ts).
  */
 const agentCaller = (route: RouteRequest): boolean =>
   fromSdkCaller(route.request.headers) || (fromHere(route) && !personCaller(route) && !route.request.headers.has("x-request-id"));
@@ -55,7 +57,7 @@ const agentCaller = (route: RouteRequest): boolean =>
  * one's approval: the agent names its pane on this PC, and each action carries the key the start returned.
  */
 async function control(route: RouteRequest, controls: BrowserControls, id: string, rest: readonly string[]): Promise<Response> {
-  const { request, url, permissions } = route;
+  const { request, url, permissions, ctx } = route;
   const { method } = request;
   const key = request.headers.get(KEY_HEADER) ?? "";
   // the agent's side: agents run on this PC, so only a caller here
@@ -76,7 +78,7 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
       // picture out for one; a window that does so numbers its request
       const agent = agentCaller(route), bare = url.searchParams.get("frame") === "0";
       const watches = permissions.readOnly || url.searchParams.has("watches") || (bare && !agent && !request.headers.has("x-request-id"));
-      const state = await controls.state(id, seq, request.signal, agent || watches);
+      const state = await controls.state(id, seq, request.signal, agent || watches, key);
       if (watches || bare) state.frame = null;
       if (watches) for (const its of ["dialog", "file"] as const) delete state.control?.[its];
       return jsonResponse(state satisfies ControlState, 200, NO_STORE);
@@ -84,11 +86,13 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
     if (method === "POST") {
       agentHere();
       const given = await body();
-      if (given === null || Object.keys(given).some((field) => field !== "pane_id" && field !== "fresh") || typeof given["pane_id"] !== "string" || given["pane_id"] === ""
-        || (given["fresh"] !== undefined && typeof given["fresh"] !== "boolean")) {
-        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh", 400);
+      const { pane_id: pane, fresh = false, own = false, ...more } = given ?? {};
+      if (Object.keys(more).length > 0 || typeof pane !== "string" || pane === "" || typeof fresh !== "boolean" || (typeof own !== "boolean" && !isOwnBrowser(own)) || (fresh && own !== false)) {
+        return fail("invalid_body", "Expected { pane_id } and, optionally, fresh or own", 400);
       }
-      return jsonResponse(await controls.start(id, given["pane_id"], given["fresh"] === true) satisfies ControlStarted, 200, NO_STORE);
+      // the person is asked, and their Chrome may have to be opened
+      if (own) ctx.timeout(request, OWN_SECONDS);
+      return jsonResponse(await controls.start(id, pane, { fresh, own }, request.signal) satisfies ControlStarted, 200, NO_STORE);
     }
     if (method !== "DELETE") return fail("method_not_allowed", "Use GET, POST or DELETE", 405);
     agentHere();
@@ -113,11 +117,14 @@ async function control(route: RouteRequest, controls: BrowserControls, id: strin
   if (rest[0] === HAND_OVER_SEGMENT) {
     const reason = handOverReason(given?.["reason"]);
     if (reason === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", NO_REASON, 400);
-    return jsonResponse({ control: await controls.handOver(id, key, reason) } satisfies { control: BrowserControl }, 200, NO_STORE);
+    ctx.timeout(request, OWN_SECONDS);
+    return jsonResponse({ control: await controls.handOver(id, key, reason, request.signal) } satisfies { control: BrowserControl }, 200, NO_STORE);
   }
   const action = agentAction(given?.["action"]);
   if (action === null || Object.keys(given ?? {}).length !== 1) return fail("invalid_body", "Expected { action }", 400);
-  return jsonResponse({ result: await controls.act(id, key, action) } satisfies { result: ActionResult }, 200, NO_STORE);
+  // they may be asked anew before that
+  ctx.timeout(request, OWN_SECONDS);
+  return jsonResponse({ result: await controls.act(id, key, action, request.signal) } satisfies { result: ActionResult }, 200, NO_STORE);
 }
 
 async function answer(route: RouteRequest, panels: BrowserPanels, controls: BrowserControls | null, rest: readonly string[]): Promise<Response> {

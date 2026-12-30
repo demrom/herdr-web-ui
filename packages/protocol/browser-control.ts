@@ -10,8 +10,11 @@
  *   included.
  * - `profile`: `agent`, the agent browser's own profile, one per PC in Ovis's state folder: what an agent signs in to
  *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the page.
- *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent never
- *   reaches another tab: one control is one page, with the windows that it opens.
+ *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used. `own`: the person's own
+ *   Chrome, which they have connected to Ovis, on whichever computer that is, with what they are signed in to there: only as the
+ *   start asks for it, and once they have said yes to that agent for its conversation
+ *   (apps/host/services/browser/own-chromes.ts). In each of them the agent never reaches another tab: one control is one
+ *   page, with the windows that it opens.
  * - `window`: such a window stands in front of the page, the newest of those that are open. It is what the panel shows and
  *   whoever has the page uses, as they would the page (`target_id`, `url` and `title` are its own), until it closes, or one
  *   of them closes it.
@@ -44,8 +47,8 @@
  *   that waits is not answered by what they do there. No agent ends the control, starts a new one or closes the panel
  *   then (`browser_control_paused`).
  *
- * The agent may also speak the Chrome DevTools Protocol to its page, for a tool that drives a browser by it
- * (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
+ * The agent may also speak the Chrome DevTools Protocol to its page, but for one in the person's own Chrome, for a tool that
+ * drives a browser by it (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
  * the server's own that neither the relay nor any other device reaches. It is let in as the agent's side is, from
  * this PC itself, with the key in KEY_HEADER and no Origin. The connection sees one browser holding one page, the
  * control's, and the windows of that, on sessions of its own beside the server's (apps/host/services/browser/agent-cdp.ts):
@@ -81,15 +84,25 @@ export const CONTROL_WAIT_MS = 25_000;
  * The page's own size in the headless browser, in CSS pixels. While a window of the new screens shows the page it has that
  * window's, up to MOST_VIEWPORT; today's panel shows it as large as it is, and names its points as if it had its own.
  */
+/** Where a Chrome of the person's own comes to its Ovis by itself, by Ovis's own extension (packages/browser/bridge.ts). */
+export const EXTENSION_PATH = "/api/extension";
 export const CONTROL_VIEWPORT = { width: 1280, height: 800 } as const;
 export const MOST_VIEWPORT = { width: 4_000, height: 4_000 } as const;
 
 export const MAX_READ_TEXT = 20_000;
 export const MAX_READ_ELEMENTS = 200;
 export const MAX_TYPED_TEXT = 4_096;
-/** the longest selector `click`, `type` and `read` take; a read names no element by a longer one */
+export const MAX_REF = 32;
+export const MAX_SNAPSHOT_ID = 100;
+/** the longest selector `click`, `type`, `select` and `read` take; a read names no element by a longer one */
 export const MAX_SELECTOR = 1_000;
+/** the longest value or label by which `select` names an option; one with a longer value has its index */
+export const MAX_OPTION = 1_000;
+/** so many letters of an option's label a read tells, and so many letters of options in all */
+export const MAX_READ_LABEL = 100, MAX_READ_OPTIONS = 20_000;
 export const MAX_REASON = 160;
+/** so many files a field is given at a time, and so long a path of one may be */
+export const MAX_GIVEN = 20, MAX_PATH = 4_096;
 
 export type ControlHolder = "agent" | "person";
 
@@ -99,11 +112,11 @@ export interface ControlAgent {
   terminal_id?: string;
 }
 
-/** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
+/** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length, nor which option was chosen; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
 export interface ControlAction {
   by: ControlHolder;
-  kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "take-over" | "hand-over" | "hand-back";
-  /** the element clicked or typed into, as the page names it (its label or text), or the address opened */
+  kind: "navigate" | "read" | "click" | "hover" | "select" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "give-files" | "take-over" | "hand-over" | "hand-back";
+  /** the element clicked or typed into, as the page names it (its label or text), the address opened, or the names of the files given, never where they lie */
   target?: string;
   chars?: number;
   /** why the agent handed the page over, in its own words (`handOverReason`) */
@@ -143,7 +156,7 @@ export interface BrowserControl {
   panel_id: string;
   machine_id: string;
   runs_in: "pc";
-  profile: "agent" | "fresh";
+  profile: "agent" | "fresh" | "own";
   agent: ControlAgent;
   /** the page the control drives, or the window of it in front (a CDP target) */
   target_id: string;
@@ -165,7 +178,7 @@ export interface BrowserControl {
   started_at: number;
 }
 
-/** The newest frame of the page, or of the window in front of it, a JPEG as a data URL, with the size it was drawn at. */
+/** The newest frame of the page, or of the window in front of it, as a JPEG or WebP data URL, with its drawn size. */
 export interface ControlFrame {
   data: string;
   width: number;
@@ -183,10 +196,17 @@ export interface ControlState {
 }
 
 /**
- * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile; the
- * key comes back once and is needed for every action.
+ * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile, or `own` for the
+ * person's own browser, or for that one of them; the key comes back once and is needed for every action.
  */
-export interface StartControlRequest { pane_id: string; fresh?: boolean }
+export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean | OwnBrowserId }
+/**
+ * The browsers of a person's own in which Ovis can work, each by its name. All are made of Chromium and take the same extension. Without one
+ * that is named, `own` is the one that is connected, or the first of several. How each is found on a computer own-far.ts knows.
+ */
+export const OWN_BROWSERS = { chrome: "Chrome", aside: "Aside" } as const;
+export type OwnBrowserId = keyof typeof OWN_BROWSERS;
+export const isOwnBrowser = (given: unknown): given is OwnBrowserId => typeof given === "string" && Object.hasOwn(OWN_BROWSERS, given);
 export interface ControlStarted {
   control: BrowserControl;
   key: string;
@@ -207,14 +227,36 @@ export interface ControlCdp { url: string; header: typeof KEY_HEADER }
 /** The path of a panel's DevTools Protocol on the server's own loopback listener, before the panel's ID. */
 export const CDP_PATH = "/cdp/";
 
-/** An element a read found that can be clicked or typed into; `selector` names it to `click` and `type`. */
+/** An option of a `<select>`, as `select` may name it. Those that the page does not show are left out. */
+export interface PageOption {
+  /** its place among all the options of the list, from 0 on */
+  index: number;
+  /** as the page shows it, cut at MAX_READ_LABEL characters, or fewer where the read has no room left, with "…" after them: a longer one is chosen by its value or index */
+  label: string;
+  /** absent where it is longer than MAX_OPTION, or the read has no room left for it */
+  value?: string;
+  /** the label of its `<optgroup>` */
+  group?: string;
+  selected?: true;
+  disabled?: true;
+}
+
+/** An element a read found that can be clicked, typed into or chosen from; `selector` and `ref` name it to `click`, `type` and `select`. */
 export interface PageElement {
   selector: string;
+  /** A short reference from the latest `read`, such as `@e1`. */
+  ref?: string;
   tag: string;
   role?: string;
   name: string;
   type?: string;
   href?: string;
+  /** of a `<select>`: what can be chosen there. A read of that list alone (its `selector`) tells more of a long one */
+  options?: PageOption[];
+  /** so many more options it has that are not told here */
+  more_options?: number;
+  /** several can be chosen */
+  multiple?: true;
 }
 
 export interface PageRead {
@@ -224,20 +266,38 @@ export interface PageRead {
   /** the text was cut at MAX_READ_TEXT characters */
   cut: boolean;
   elements: PageElement[];
+  /** A compact list of controls, or the accessibility tree with inline refs when requested. */
+  snapshot?: string;
+  /** Identifies the set of refs returned by this read. */
+  snapshot_id?: string;
+  /** The document generation in which the refs are valid. */
+  document_id?: string;
   /** it is a window in front of the page */
   window?: true;
 }
 
+/** Names one option: by its `value`, by its label as the page shows it, or by its place among the options, from 0 on. */
+export type OptionChoice = { value: string } | { label: string } | { index: number };
+
 export type AgentAction =
   | { kind: "navigate"; url: string }
-  | { kind: "read"; selector?: string }
+  | { kind: "read"; selector?: string; accessibility?: boolean }
+  | { kind: "hover"; selector: string }
+  | { kind: "hover"; ref: string; snapshot_id?: string }
+  /** Chooses that option of a `<select>`, and no other one with it. */
+  | { kind: "select"; selector: string } & OptionChoice
+  | { kind: "select"; ref: string; snapshot_id?: string } & OptionChoice
   | { kind: "click"; selector: string }
+  | { kind: "click"; ref: string; snapshot_id?: string }
   | { kind: "click"; x: number; y: number }
-  | { kind: "type"; text: string; selector?: string; submit?: boolean }
+  | { kind: "type"; text: string; selector?: string; ref?: never; submit?: boolean }
+  | { kind: "type"; text: string; ref: string; snapshot_id?: string; submit?: boolean }
   | { kind: "press"; key: string }
   | { kind: "scroll"; dx?: number; dy: number }
   | { kind: "screenshot" }
   | { kind: "close-window" }
+  /** Gives the `file` of that ID, which a field asks for, these files of this PC, by their whole paths. */
+  | { kind: "give-files"; file: string; paths: string[] }
   | AnswerDialog;
 
 /** What whoever has the page says to the `dialog` of that ID: `accept` is its OK, or that the page may be left; `text` is for a prompt, which has its own `value` without. */
@@ -276,8 +336,21 @@ const isPoint = (x: unknown, y: unknown, { width, height }: { width: number; hei
   typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x < width && y < height;
 const isDelta = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 100_000;
 const isSelector = (value: unknown): value is string => isText(value, MAX_SELECTOR);
+const isRef = (value: unknown): value is string => typeof value === "string" && value.length <= MAX_REF && /^@e\d{1,4}$/u.test(value);
+const isSnapshotId = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= MAX_SNAPSHOT_ID && !/\p{Cc}/u.test(value);
 const record = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const only = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every((key) => keys.includes(key));
+
+/** The option as the wire carries it: named in one way alone. */
+export function optionChoice(value: unknown): OptionChoice | null {
+  const option = record(value);
+  if (option === null || Object.keys(option).length !== 1) return null;
+  const { value: its, label, index } = option;
+  // the value of "Please choose" is mostly an empty one
+  if (typeof its === "string" && its.length <= MAX_OPTION) return { value: its };
+  if (isText(label, MAX_OPTION) && label.trim() !== "") return { label };
+  return Number.isSafeInteger(index) && (index as number) >= 0 ? { index: index as number } : null;
+}
 
 function answerDialog(given: Record<string, unknown>): AnswerDialog | null {
   const { dialog, accept, text } = given;
@@ -289,7 +362,8 @@ function answerDialog(given: Record<string, unknown>): AnswerDialog | null {
 export const controlUrl = (given: unknown): string | null => typeof given === "string" ? browserPanelUrl(given) : null;
 
 /** What shows nothing itself, and all of that but what makes another letter or sign of those around it, as Persian and emoji need it. */
-const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu, HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu;
+export const HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Why an agent hands its page over, as one line of plain text. The devices' alerts carry it too, and are not to say where the page is. */
 export function handOverReason(given: unknown): string | null {
@@ -306,15 +380,39 @@ export function agentAction(value: unknown): AgentAction | null {
   switch (action?.["kind"]) {
     case "navigate": return only(action, ["kind", "url"]) && typeof action["url"] === "string" && action["url"] !== "" ? { kind: "navigate", url: action["url"] } : null;
     case "read":
+      if (action["accessibility"] !== undefined) {
+        if (!only(action, ["kind", "accessibility"]) || typeof action["accessibility"] !== "boolean") return null;
+        return { kind: "read", accessibility: action["accessibility"] };
+      }
       if (!only(action, ["kind", "selector"]) || (action["selector"] !== undefined && !isSelector(action["selector"]))) return null;
       return action["selector"] === undefined ? { kind: "read" } : { kind: "read", selector: action["selector"] as string };
+    case "hover":
+    case "select": {
+      const { kind, selector, ref, snapshot_id } = action, named = ["value", "label", "index"].filter((key) => key in action);
+      const option = kind === "select" ? optionChoice(Object.fromEntries(named.map((key) => [key, action[key]]))) : null;
+      if (kind === "select" && option === null) return null;
+      const keys = kind === "select" ? ["kind", ...named] : ["kind"];
+      const target = only(action, [...keys, "selector"]) && isSelector(selector) ? { selector }
+        : only(action, [...keys, "ref", "snapshot_id"]) && isRef(ref) && (snapshot_id === undefined || isSnapshotId(snapshot_id))
+          ? { ref, ...snapshot_id !== undefined && { snapshot_id } } : null;
+      if (!target) return null;
+      return option ? { kind: "select", ...target, ...option } : { kind: "hover", ...target };
+    }
     case "click":
       if (only(action, ["kind", "selector"]) && isSelector(action["selector"])) return { kind: "click", selector: action["selector"] };
+      if (only(action, ["kind", "ref", "snapshot_id"]) && isRef(action["ref"]) && (action["snapshot_id"] === undefined || isSnapshotId(action["snapshot_id"]))) {
+        return { kind: "click", ref: action["ref"], ...(action["snapshot_id"] === undefined ? {} : { snapshot_id: action["snapshot_id"] }) };
+      }
       return only(action, ["kind", "x", "y"]) && isPoint(action["x"], action["y"], MOST_VIEWPORT) ? { kind: "click", x: action["x"] as number, y: action["y"] as number } : null;
     case "type": {
       const { text, selector, submit } = action;
-      if (!only(action, ["kind", "text", "selector", "submit"]) || !isText(text, MAX_TYPED_TEXT) || (selector !== undefined && !isSelector(selector)) || (submit !== undefined && typeof submit !== "boolean")) return null;
-      return { kind: "type", text, ...(selector === undefined ? {} : { selector: selector as string }), ...(submit === undefined ? {} : { submit }) };
+      if (only(action, ["kind", "text", "selector", "submit"]) && isText(text, MAX_TYPED_TEXT) && (selector !== undefined && !isSelector(selector) || submit !== undefined && typeof submit !== "boolean")) return null;
+      if (only(action, ["kind", "text", "selector", "submit"]) && isText(text, MAX_TYPED_TEXT) && (selector === undefined || isSelector(selector)) && (submit === undefined || typeof submit === "boolean")) {
+        return { kind: "type", text, ...(selector === undefined ? {} : { selector: selector as string }), ...(submit === undefined ? {} : { submit }) };
+      }
+      const ref = action["ref"], snapshot_id = action["snapshot_id"];
+      if (!only(action, ["kind", "text", "ref", "snapshot_id", "submit"]) || !isText(text, MAX_TYPED_TEXT) || !isRef(ref) || (snapshot_id !== undefined && !isSnapshotId(snapshot_id)) || (submit !== undefined && typeof submit !== "boolean")) return null;
+      return { kind: "type", text, ref, ...(snapshot_id === undefined ? {} : { snapshot_id }), ...(submit === undefined ? {} : { submit }) };
     }
     case "press": return only(action, ["kind", "key"]) && isKey(action["key"]) ? { kind: "press", key: action["key"] } : null;
     case "scroll": {
@@ -322,6 +420,11 @@ export function agentAction(value: unknown): AgentAction | null {
       return only(action, ["kind", "dx", "dy"]) && isDelta(dx) && isDelta(dy) ? { kind: "scroll", dx, dy } : null;
     }
     case "screenshot": case "close-window": return only(action, ["kind"]) ? { kind: action["kind"] } : null;
+    case "give-files": {
+      const { file, paths } = action;
+      if (!only(action, ["kind", "file", "paths"]) || !isText(file, 100) || !Array.isArray(paths) || paths.length === 0 || paths.length > MAX_GIVEN) return null;
+      return paths.every((path) => isText(path, MAX_PATH)) ? { kind: "give-files", file, paths: paths as string[] } : null;
+    }
     case "answer-dialog": return answerDialog(action);
     default: return null;
   }

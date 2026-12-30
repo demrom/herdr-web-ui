@@ -18,6 +18,8 @@ export interface SocketOwner {
   close(code?: number, reason?: string): void;
   /** the browser behind it went away for now (its relay carrier suspended): no typing lease granted further on reaches it until it asks again */
   retireLeases?(): void;
+  /** whoever is behind it has no sign-in here: nothing that they say is a person who looks at Ovis */
+  readonly stranger?: true;
 }
 
 export interface SocketData extends Partial<SocketGrant> {
@@ -281,7 +283,7 @@ export function sendEncoded(client: Client, encoded: string | Uint8Array, overfl
       return 0;
     }
     // -1 means ALREADY queued. Never retry that frame, or terminal bytes repeat.
-    // a socket of Bun and one of the relay both take bytes, which only the new Ovis sends (next/server/terminals.ts)
+    // a socket of Bun and one of the relay both take bytes, which only the new Ovis sends (packages/api/terminals.ts)
     const result = (client as { send(data: string | Uint8Array): number }).send(encoded);
     if (result === 0) { if (overflow) overflow(); else client.close(OUTPUT_STALLED_CLOSE_CODE, "output delivery failed"); }
     else {

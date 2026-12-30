@@ -2,18 +2,37 @@ import { afterEach, expect, it, jest, spyOn } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { closeFieldScript, noteListsScript, type Script, toldFieldScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { ControlFrame } from "../../../../packages/protocol/browser-control.ts";
 import { withEnv, withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { AgentCdp } from "./agent-cdp.ts";
 import type { CdpReply } from "./chrome-cdp.ts";
-import { type ControlledPage, IsFile, type PageWindow } from "./controlled-page.ts";
+import { type ControlledPage, IsFile, NotStarted, type PageWindow } from "./controlled-page.ts";
 import { AgentBrowser } from "./headless-page.ts";
 import { DialogOpen } from "./page-dialogs.ts";
 import { clicked, type InputCall, wheeled } from "./page-input.ts";
-import { noteListsScript, WORLD } from "./page-scripts.ts";
+import { bytesOf, dotsOf, frameOf, mimeOf } from "./page-pictures.ts";
 
 // of a test that fell while the clock stood still
 afterEach(() => { jest.useRealTimers(); });
+
+const webpChunk = (chunk: string, body: readonly number[]): Uint8Array => {
+  const bytes = new Uint8Array(20 + body.length + (body.length & 1));
+  bytes.set(Buffer.from("RIFF"), 0);
+  bytes.set(Buffer.from("WEBP"), 8);
+  bytes.set(Buffer.from(chunk), 12);
+  new DataView(bytes.buffer).setUint32(16, body.length, true);
+  bytes.set(body, 20);
+  return bytes;
+};
+
+it("reads WebP dimensions and keeps frame bytes binary until its data URL is read", () => {
+  expect(dotsOf(webpChunk("VP8X", [0, 0, 0, 0, 2, 0, 0, 3, 0, 0]))).toEqual({ width: 3, height: 4 });
+  expect(dotsOf(webpChunk("VP8L", [0x2f, 4, 0x40, 1, 0]))).toEqual({ width: 5, height: 6 });
+  expect(dotsOf(webpChunk("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, 7, 0, 8, 0]))).toEqual({ width: 7, height: 8 });
+  const frame = frameOf(Uint8Array.from([1, 2, 3]), "image/webp", 10, 20);
+  expect([frame.width, frame.height, mimeOf(frame), [...bytesOf(frame)], frame.data]).toEqual([10, 20, "image/webp", [1, 2, 3], "data:image/webp;base64,AQID"]);
+});
 
 it("refuses at once a browser that cannot be started, rather than waiting on it, and tries again for the next page", () => withTempDir("ovis-headless-", async (dir) => {
   const chrome = join(dir, "chrome");
@@ -26,10 +45,10 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
     chmodSync(profile, 0o755);
     const browser = new AgentBrowser(profile);
     const exits: string[] = [];
-    const open = () => browser.openPage({ onFrame: () => undefined, onExit: () => exits.push("exit") }).then(() => null, (error: unknown) => error as Error & { cause?: { code?: string } });
+    const open = () => browser.openPage({ onFrame: () => undefined, onExit: () => exits.push("exit") }).then(() => null, (error: unknown) => error as NotStarted);
     for (const failure of [await open(), await open()]) {
-      expect(failure?.message).toBe("the browser could not be started (EACCES)");
-      expect(failure?.cause?.code).toBe("EACCES");
+      expect(failure).toBeInstanceOf(NotStarted);
+      expect([failure?.browser, failure?.message]).toEqual(["Chrome", "Chrome did not start: the browser could not be started (EACCES)"]);
     }
     expect(exits).toEqual([]);
     // the agent's sign-ins are this user's alone
@@ -70,13 +89,14 @@ it("refuses at once a browser that cannot be started, rather than waiting on it,
  * `saves ads a.zip` begins to save that file for the frame, or `saves here a.zip` for the page, into the folder that it was told, and is
  * done with it by `saved a.zip`. An address that says `file` leads to one, and the page stays where it is.
  * As Chrome does, too: a page whose address says `slow` stays on its way until it is stopped, and does not say meanwhile where
- * it is scrolled to. One that says `endless` loads for ever, one that says `empty` paints nothing, and one that says `held` does both, as it waits
+ * it is scrolled to. One that says `awaited` is told of, and what stood there before has gone, but it comes only by the script `arrives`; of one that says `belated` only its address is told by that. One that says `endless` loads for ever, one that says `empty` paints nothing, and one that says `held` does both, as it waits
  * for its style sheet. The script `paints ads` paints for the first time in the frame `ads`. Whoever goes back finds a page as it was
  * left, of which nothing more is told than that it came. A wheel of 404 pixels and a size as wide get no answer, as some that is under way as another page
- * comes, nor does one that is sent to the address `404`, as by a server that says nothing, nor the text `404` in a prompt. A picture
+ * comes, nor a file of that name, nor does one that is sent to the address `404`, as by a server that says nothing, nor the text `404` in a prompt. A picture
  * of a page whose address says `long` is taken until the next script, ends with the page in the size it began in, and is
  * never answered where another page comes first, unless that one's address says `overlaps`. The first one of a page whose address says
  * `unable` fails.
+ * The script `moves` and an address gives the page that one, as the same document. The script `acknowledged` is over once no frame waits for its acknowledgement.
  * The script `cookie` and a list as JSON has a site give those. Several come in together or not at all, and none that is `odd`.
  * By what the file `how` beside its profile says, `no-sandbox` and `leaves` end it as it starts, whatever lock is there; `hangs` keeps it running when
  * it is asked to close or sent a SIGTERM; `plain` draws no page sharper than one dot to a pixel, as an older one; `loses` has
@@ -95,8 +115,8 @@ const links = ["SingletonLock", "SingletonSocket", "SingletonCookie"];
 note("args " + JSON.stringify(process.argv.slice(2)));
 note("locale " + ["LC_ALL", "LC_CTYPE", "LANG"].flatMap((name) => process.env[name] ? [name + "=" + process.env[name]] : []).join(" "));
 note("found " + JSON.stringify({ profile: readdirSync(profile).filter((name) => links.includes(name)), temp: readdirSync(temp) }));
-if (how === "no-sandbox") { process.stderr.write("[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox!\n"); process.exit(1); }
-if (how === "leaves") process.exit(0);
+if (how === "no-sandbox") { process.stderr.write("[1:1:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox!\n" + "#0 0x5623a43b76f2 base::debug::CollectStackTrace()\n".repeat(200)); process.exit(1); }
+if (how === "leaves") { process.stderr.write("Failed to create a lock: Permission denied (13)\n"); process.exit(0); }
 const runs = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 let held = null;
 try { held = readlinkSync(join(profile, "SingletonLock")); } catch {}
@@ -132,7 +152,7 @@ let ratio = 1;
  */
 const pages = new Map(), on = new Map();
 const make = (targetId, url, openerId) => {
-  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", came: 0, casts: new Map(), taking: [], hear: new Set(), first: new Set() };
+  const page = { targetId, openerId, changes: 0, room: [1280, 800], past: { currentIndex: 0, entries: [{ id: 1, url }] }, title: "", came: 0, casts: new Map(), taking: [], hear: new Set(), first: new Set(), quiet: [] };
   pages.set(targetId, page);
   return page;
 };
@@ -159,11 +179,16 @@ const arrive = (page, named, kept = false) => {
   const taking = page.taking.splice(0);
   page.title = named;
   page.came = Date.now();
-  send({ method: "Target.targetInfoChanged", params: info(page, url) });
+  page.document = ++documents;
+  const tells = () => { page.known = undefined; send({ method: "Target.targetInfoChanged", params: info(page, url) }); };
+  if (url.includes("belated")) { page.known = { url: page.before }; page.arrives = tells; } else tells();
+  page.before = url;
   say(page, "Page.frameStartedLoading", { frameId });
   if (url.includes("slow")) return;
   if (kept) over();
-  say(page, "Page.frameNavigated", { frame: { id: frameId, loaderId: "document-" + ++documents, url }, type: kept ? "BackForwardCacheRestore" : "Navigation" });
+  const comes = () => say(page, "Page.frameNavigated", { frame: { id: frameId, loaderId: "document-" + page.document, url }, type: kept ? "BackForwardCacheRestore" : "Navigation" });
+  if (url.includes("awaited")) { page.arrives = comes; return; }
+  comes();
   if (url.includes("overlaps")) for (const done of taking) done(false);
   if (kept || url.includes("held")) return;
   if (!url.includes("endless")) over();
@@ -179,6 +204,8 @@ const ends = (page) => {
 /** by frame, the session on it and the one that told of it */
 const frames = new Map();
 let finds = [], wants = null, nodes = 0;
+/** by the name that a field has here, the document that it stands in */
+const fields = new Map();
 let made = 0, documents = 0, folderOf = "", cookies = [];
 let buffer = "";
 /** the dialogs that are open, by page, and all that waits for one of them */
@@ -237,7 +264,7 @@ input.on("data", (chunk) => {
       continue;
     }
     if (method === "Target.attachToTarget") { send({ id, result: { sessionId: attach(pages.get(params.targetId)) } }); continue; }
-    if (method === "Target.getTargetInfo") { if (pages.has(params.targetId)) send({ id, result: info(pages.get(params.targetId)) }); else send({ id, error: { code: -32602, message: "No target with given id found" } }); continue; }
+    if (method === "Target.getTargetInfo") { if (pages.has(params.targetId)) send({ id, result: info(pages.get(params.targetId), undefined, pages.get(params.targetId).known) }); else send({ id, error: { code: -32602, message: "No target with given id found" } }); continue; }
     if (method === "Emulation.setVisibleSize" || (method === "Emulation.setDeviceMetricsOverride" && !params.dontSetVisibleSize)) page.room = [params.width, params.height];
     if (method === "Page.enable") page.hear.add(sessionId);
     if (method === "Page.setLifecycleEventsEnabled") page.first.add(sessionId);
@@ -301,8 +328,17 @@ input.on("data", (chunk) => {
       continue;
     }
     if (method === "Runtime.evaluate" && params.expression.startsWith("open")) finds = JSON.parse(params.expression.slice("open".length));
+    if (method === "Runtime.evaluate" && params.expression.startsWith("moves")) {
+      const url = page.before = past.entries[past.currentIndex].url = params.expression.split(" ")[1];
+      say(page, "Page.navigatedWithinDocument", { frameId: page.targetId, url, navigationType: "historyApi" });
+      send({ method: "Target.targetInfoChanged", params: info(page) });
+    }
     if (method === "Runtime.evaluate" && params.expression.startsWith("cookie")) cookies = JSON.parse(params.expression.slice("cookie".length));
-    if (method === "DOM.resolveNode") { send({ id, result: { object: { objectId: "node " + params.backendNodeId + " in " + params.executionContextId } } }); continue; }
+    if (method === "DOM.resolveNode") { const objectId = "node " + params.backendNodeId + " in " + params.executionContextId; fields.set(objectId, page.document); send({ id, result: { object: { objectId } } }); continue; }
+    if (method === "DOM.setFileInputFiles" && params.files.includes("/a/404")) continue;
+    // a number may be that of another field by then, which takes it
+    if (method === "DOM.setFileInputFiles" && params.objectId && fields.get(params.objectId) !== page.document) { send({ id, error: { code: -32000, message: "Cannot find context with specified id" } }); continue; }
+    if (method === "Runtime.evaluate" && params.expression === "arrives") page.arrives();
     if (method === "Runtime.callFunctionOn") { send({ id, result: { result: params.returnByValue ? { value: wants } : {} } }); continue; }
     if (method === "Runtime.evaluate" && params.expression.startsWith("asks")) {
       const [, frame, what] = params.expression.split(" ");
@@ -337,6 +373,7 @@ input.on("data", (chunk) => {
       if (kind === "left") say(page, "Page.frameRequestedNavigation", { frameId: page.targetId, disposition: "newTab", url: "https://example.com/left" });
       comes(make("window-" + ++made, kind ?? "", kind === "left" ? undefined : page.targetId));
     }
+    if (method === "Runtime.evaluate" && params.expression === "acknowledged" && [...casts.values()].some((waiting) => waiting > 0)) { page.quiet.push(id); continue; }
     send({ id, result: answers[method] ?? {} });
     // a navigation of any session changes the page's target, its address and its title
     if (method === "Page.navigate") {
@@ -349,13 +386,20 @@ input.on("data", (chunk) => {
     }
     if (method === "Page.stopLoading") say(page, "Page.frameStoppedLoading", { frameId: page.targetId });
     if (method === "Page.startScreencast") { casts.set(sessionId, 0); if (!url.includes("slow") && how !== "loses") draw(sessionId); }
-    if (method === "Page.screencastFrameAck" && casts.has(sessionId)) casts.set(sessionId, casts.get(sessionId) - 1);
+    if (method === "Page.screencastFrameAck" && casts.has(sessionId)) {
+      casts.set(sessionId, casts.get(sessionId) - 1);
+      if ([...casts.values()].every((waiting) => waiting <= 0)) for (const id of page.quiet.splice(0)) send({ id, result: answers["Runtime.evaluate"] });
+    }
     if (method === "Runtime.evaluate") {
       const [times, as] = params.expression.split(" ");
+      // all in one go: none is acknowledged before the last is there
+      together = "";
       for (let left = Number(times); left > 0; left--) {
         if (as !== "same") page.changes += 1;
         for (const session of casts.keys()) draw(session, as?.includes("x") ? as : undefined, as === "still");
       }
+      if (together) writeSync(4, together);
+      together = null;
     }
     if (method === "Browser.close") closed();
   }
@@ -369,6 +413,8 @@ const until = async (so: () => boolean): Promise<void> => {
   for (let tries = 0; tries < 500 && !so(); tries++) await Bun.sleep(10);
 };
 const LINKS = ["SingletonCookie", "SingletonLock", "SingletonSocket"];
+/** What the server says and asks by itself whenever that is due: that a picture has come, one of a page that rests, and where the page is by now. */
+const BY_ITSELF = /Page\.(?:screencastFrameAck|captureScreenshot|getNavigationHistory|getLayoutMetrics)|Target\.getTargetInfo/;
 
 interface Leftovers { profile: string[]; temp: string[] }
 
@@ -410,7 +456,8 @@ function withFakeBrowser(how: string, run: (fake: FakeBrowser) => Promise<void>)
     const log = join(dir, "heard.log"), lock = join(profile, "SingletonLock"), saves = join(dir, "Downloads");
     mkdirSync(saves);
     const browser = new AgentBrowser(profile, how === "mac", saves, () => chrome);
-    const lines = (path: string): string[] => existsSync(path) ? readFileSync(path, "utf8").split("\n").filter((line) => line !== "") : [];
+    // what stands behind the last end of a line is one that is being written
+    const lines = (path: string): string[] => existsSync(path) ? readFileSync(path, "utf8").split("\n").slice(0, -1) : [];
     const heard = (): string[] => lines(log);
     // nothing of it is in the environment, which the other tests share: one that runs over its time is still there as the next ones run
     return run({
@@ -507,10 +554,11 @@ it.skipIf(process.platform === "win32")("gives an agent's own connection a sessi
   // the panel's frames are the server's session's alone
   expect(frames.map((frame) => frame.data)).toEqual([`data:image/jpeg;base64,${Buffer.from("session-1").toString("base64")}`]);
   agent.close();
-  await until(() => heard().at(-1)!.startsWith("Emulation."));
+  const said = (): string[] => heard().filter((line) => !/^(?:args|found) /.test(line) && !BY_ITSELF.test(line));
+  await until(() => said().at(-1)!.startsWith("Emulation."));
   page.close();
   await gone();
-  const calls = heard().filter((line) => !line.startsWith("args ") && !line.startsWith("found "));
+  const calls = said();
   expect(calls).toContain("Page.startScreencast @session-2");
   // a session that ends undoes the size of the view it may have set: the server sets its own again
   expect(calls.slice(calls.indexOf("Target.detachFromTarget session-2")).slice(0, 2)).toEqual(["Target.detachFromTarget session-2", "Emulation.setDeviceMetricsOverride @session-1"]);
@@ -537,7 +585,7 @@ it.skipIf(process.platform === "win32")("tells an agent's tool of no window that
 
 it.skipIf(process.platform === "win32")("shows a page that rests as it is, though Chrome dropped its last changes, and asks for it only after frames that came close together", () => withFakeBrowser("", async ({ browser, heard, gone }) => {
   const frames: string[] = [];
-  const page = await browser.openPage({ onFrame: (frame) => frames.push(Buffer.from(frame!.data.slice("data:image/jpeg;base64,".length), "base64").toString()), onExit: () => undefined });
+  const page = await browser.openPage({ onFrame: (frame) => frames.push(Buffer.from(frame!.data.slice(frame!.data.indexOf(",") + 1), "base64").toString()), onExit: () => undefined });
   const calls = (method: string): number => heard().filter((line) => line === `${method} @session-1`).length;
   /** waits until the browser heard `count` acknowledgements, and what the server sent with the last of them */
   const acknowledged = async (count: number): Promise<void> => {
@@ -555,8 +603,7 @@ it.skipIf(process.platform === "win32")("shows a page that rests as it is, thoug
   expect(frames.slice(2)).toEqual(["session-1 change 2", "session-1 change 3", "session-1 change 4", "session-1 change 6"]);
   expect(calls("Page.captureScreenshot")).toBe(1);
   // the change after three frames that showed nothing new is dropped too
-  await page.evaluate("3 same");
-  await page.evaluate("1");
+  await Promise.all([page.evaluate("3 same"), page.evaluate("1")]);
   await acknowledged(10);
   expect(frames.slice(6)).toEqual(["session-1 change 7"]);
   expect(calls("Page.captureScreenshot")).toBe(2);
@@ -565,7 +612,7 @@ it.skipIf(process.platform === "win32")("shows a page that rests as it is, thoug
 }));
 
 /** what a frame of the stand-in browser shows, without the header that a size of its own gave it */
-const drawn = ({ data }: ControlFrame): string => Buffer.from(data.slice("data:image/jpeg;base64,".length), "base64").toString("latin1").replace(/^\xff\xd8.{9}/s, "");
+const drawn = ({ data }: ControlFrame): string => Buffer.from(data.slice(data.indexOf(",") + 1), "base64").toString("latin1").replace(/^\xff\xd8.{9}/s, "");
 const metrics = (width: number, height: number, sharpness = 1, scale = 1) => ({
   method: "Emulation.setDeviceMetricsOverride", params: { width, height, deviceScaleFactor: sharpness, mobile: false, ...(scale === 1 ? {} : { scale, dontSetVisibleSize: true }) },
 });
@@ -651,6 +698,25 @@ it.skipIf(process.platform === "win32")("says of which document each picture is 
   await page.go({ url: at("unable") });
   await page.evaluate("1 still");
   await come([looks("unable", 5), at("overlaps"), "document-8"], [looks("unable", 5), at("unable"), "document-9"]);
+  // one that was there for a moment alone has its first picture once the next one is there
+  for (const name of ["held", "empty"]) await page.go({ url: at(name) });
+  await page.evaluate("1 still");
+  await come([looks("empty", 6), at("held"), "document-10"], [looks("empty", 6), at("empty"), "document-11"]);
+  // and one that has got another address since it came is left at that
+  await page.evaluate(`moves ${at("moved")}`);
+  await page.evaluate("1");
+  await come([looks("moved", 7), at("moved"), "document-11"]);
+  await until(() => all("Page.screencastFrameAck") >= all("Runtime.evaluate"));
+  await page.go({ url: at("last") });
+  await page.evaluate("1 still");
+  await come([looks("last", 8), at("moved"), "document-11"], [looks("last", 8), at("last"), "document-12"]);
+  // so is one that has it before its first picture
+  await until(() => all("Page.screencastFrameAck") >= all("Runtime.evaluate"));
+  await page.go({ url: at("held") });
+  await page.evaluate(`moves ${at("again")}`);
+  await page.go({ url: at("empty") });
+  await page.evaluate("1 still");
+  await come([looks("empty", 9), at("again"), "document-13"], [looks("empty", 9), at("empty"), "document-14"]);
   page.close();
   await gone();
 }), 20_000);
@@ -838,6 +904,39 @@ it.skipIf(process.platform === "win32")("takes a picture for an agent in a windo
   await gone();
 }));
 
+it.skipIf(process.platform === "win32")("has the page or a window of it stand in front as somebody chooses, and lasts for as long as one of them is not closed", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
+  const frames: ControlFrame[] = [];
+  let ended = 0, told = 0;
+  const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!), onChange: () => { told = page?.tabs().length ?? 0; }, onExit: () => { ended += 1; } });
+  const opens = async (): Promise<PageWindow> => { const before = page.windows().length; await page.evaluate("window"); await until(() => page.windows().length > before); return page.windows().at(-1)!; };
+  const first = await opens();
+  page.shows(page.targetId);
+  expect([page.front() === page, page.tabs()]).toEqual([true, [page, first]]);
+  await until(() => drawn(frames.at(-1)!).startsWith("session-1"));
+  // one more comes in front, whatever was chosen before
+  const second = await opens();
+  expect(page.front()).toBe(second);
+  page.shows(first.targetId);
+  expect(page.front()).toBe(first);
+  // whoever shows them hears of one that closes behind it, too
+  const third = await opens();
+  page.shows(first.targetId);
+  page.drops(third.targetId);
+  await until(() => told === 3);
+  expect(page.front()).toBe(first);
+  // the page itself goes from their sight alone: its windows may still speak to it
+  expect(page.drops(page.targetId)).toBe(true);
+  expect([page.tabs(), page.front()]).toEqual([[first, second], first]);
+  expect(asked("Target.closeTarget").map(({ params }) => params["targetId"])).not.toContain(page.targetId);
+  expect(page.drops(first.targetId)).toBe(true);
+  await until(() => page.tabs().length === 1);
+  expect([page.front(), page.drops(second.targetId), ended]).toEqual([second, false, 0]);
+  // that one closes by itself
+  await second.evaluate("end").catch(() => undefined);
+  await until(() => ended === 1);
+  page.close();
+  await gone();
+}));
 it.skipIf(process.platform === "win32")("shows a window that the page opens in front of it, in the page's size from before it runs, until it closes: then the page is shown as it is by then", () => withFakeBrowser("", async ({ browser, asked, heard, gone }) => {
   const frames: ControlFrame[] = [], opened: PageWindow[] = [];
   const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(frame!), onWindow: (window) => { opened.push(window); } });
@@ -980,7 +1079,7 @@ it.skipIf(process.platform === "win32")("waits for no answer of a window that it
   await until(() => page.front() !== page);
   const window = page.front(), under = window.look();
   window.close();
-  for (const over of [under, window.look(), window.opened(), window.input([wheeled(1, 1, 0, 120)])].map(came)) expect(await over).toBe("the window closed");
+  for (const over of [under, window.look(), window.opened(() => false), window.input([wheeled(1, 1, 0, 120)])].map(came)) expect(await over).toBe("the window closed");
   page.close();
   await gone();
 }));
@@ -1362,7 +1461,8 @@ for (const [whose, before, answer] of [["a person", "goes", undefined], ["a tool
 }));
 
 it.skipIf(process.platform === "win32")("does not leave a page that asks something to where there is nothing, nor as a frame of it goes elsewhere, and ends its script as it is closed", () => withFakeBrowser("", async (fake) => {
-  const { page, tool, asks } = await asking(fake), other = await fake.browser.openPage(EVENTS), { heard } = fake;
+  const { page, tool, asks } = await asking(fake), other = await fake.browser.openPage(EVENTS);
+  const heard = (): string[] => fake.heard().filter((line) => !BY_ITSELF.test(line));
   /** what Chrome hears first of that */
   const hears = async (does: () => unknown): Promise<string | undefined> => { const from = heard().length; does(); await until(() => heard().length > from); return heard()[from]; };
   await asks("dialog confirm Really?");
@@ -1404,18 +1504,36 @@ it.skipIf(process.platform === "win32")("takes a page and its windows to wait fo
   await gone();
 }));
 
+/** where that script of the other world ran, by the frame */
+const ran = (asked: FakeBrowser["asked"], script: Script, session?: string): unknown[] => asked("Runtime.evaluate", session).filter(({ params }) => params["expression"] === String(script)).map(({ params }) => params["contextId"]);
+/** what is done to a page once somebody has pressed there right as a look asked whether anybody looks anew, and had to hear no */
+async function behind(page: ControlledPage, asked: FakeBrowser["asked"], finds: object): Promise<unknown[]> {
+  await page.evaluate(`open ${JSON.stringify([finds])}`);
+  const { promise: pressed, resolve } = Promise.withResolvers<void>(), before = asked("").length;
+  expect(await page.opened(() => { queueMicrotask(() => { resolve(page.input(clicked(10, 10))); }); return false; })).not.toBeNull();
+  await pressed;
+  const all = asked("").slice(before).map(({ method, params }) => params["expression"] ?? method), press = "Input.dispatchMouseEvent";
+  // the word that a picture has come goes whenever it is due
+  return all.slice(all.indexOf(press)).filter((one) => one !== press && one !== "Page.screencastFrameAck");
+}
+
 it.skipIf(process.platform === "win32")("tells of the field whose list is open and closes that, and gives the field what is chosen, wherever the frame runs that it stands in", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
   const page = await browser.openPage(EVENTS), list = { x: 160, y: 100, width: 320, height: 50, kind: "list", value: "0", options: [{ label: "one" }, { label: "two" }] };
   /** what the scripts of the other world find then, and what is told of it; and where they chose, by the session and the frame */
-  const opened = async (...finds: object[]) => { await page.evaluate(`open ${JSON.stringify(finds)}`); return page.opened(); };
+  const opened = async (...finds: object[]) => { await page.evaluate(`open ${JSON.stringify(finds)}`); return page.opened(() => false); };
   const chose = (session: string): unknown[] => asked("Runtime.evaluate", session).filter(({ params }) => String(params["expression"]).includes(`value = "1"`)).map(({ params }) => params["contextId"]);
+  const closed = (session: string): unknown[] => ran(asked, closeFieldScript, session);
   expect(await opened()).toBeNull();
   const own = await opened(list);
   expect(own!.pick).toEqual({ ...list, kind: "list", x: 0.125, y: 0.125, width: 0.25, height: 0.0625 });
-  // the page is told of no key that comes up, as what was open had the keyboard
-  expect(asked("Input.").map(({ params }) => [params["type"], params["key"]])).toEqual([["rawKeyDown", "Escape"]]);
+  expect(closed("session-1")).toEqual(["page-1"]);
   await own!.choose("1");
   expect(chose("session-1")).toEqual(["page-1"]);
+  // it stays open for whoever looks anew by the time it is found
+  await page.evaluate(`open ${JSON.stringify([list, list])}`);
+  expect([await page.opened(() => true), closed("session-1").length, (await page.opened(() => false))!.pick, closed("session-1").length]).toEqual([null, 1, own!.pick, 2]);
+  // and what they press right then comes to a page to which nothing more is done
+  expect(await behind(page, asked, list)).toEqual([]);
 
   // one of another site, and in that another one: each is asked where it runs, and one of the same site where the page is
   await page.evaluate("frame ads session-1");
@@ -1424,7 +1542,7 @@ it.skipIf(process.platform === "win32")("tells of the field whose list is open a
   const as = { wide: 1, high: 1 }, within = await opened({ frame: "ads", x: 100, y: 200, ...as }, { frame: "deep", x: 60, y: 100, ...as }, list);
   expect(within!.pick).toMatchObject({ x: 0.25, y: 0.5, width: 0.25 });
   await within!.choose("1");
-  expect([chose("session-2"), chose("session-3"), asked("Input.").length]).toEqual([[], ["deep"], 2]);
+  expect([chose("session-2"), chose("session-3"), closed("session-2"), closed("session-3")]).toEqual([[], ["deep"], [], ["deep"]]);
   // they are the page's own by now
   await page.evaluate("leaves ads");
   const near = await opened({ frame: "ads", x: 0, y: 0, ...as }, { frame: "deep", x: 0, y: 0, ...as }, { ...list, x: -160, y: 775 });
@@ -1438,20 +1556,25 @@ it.skipIf(process.platform === "win32")("tells of the field whose list is open a
 
   void came(page.evaluate("dialog alert Hello"));
   await until(() => page.dialog() !== undefined);
-  expect(await came(page.opened())).toBe("a dialog is open");
+  expect(await came(page.opened(() => false))).toBe("a dialog is open");
   expect(asked("Page.addScript")).toEqual([]);
+  // no key goes to the page for it: that would close whatever is open by then
+  expect(asked("Input.").filter(({ method }) => method.includes("Key"))).toEqual([]);
   page.close();
   await gone();
 }));
 
-it.skipIf(process.platform === "win32")("has each frame note its lists on a Mac, where they close by themselves: the page would hear of a key that closed one, as it does not of one that closes a calendar", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
-  const page = await browser.openPage(EVENTS), of = { x: 160, y: 100, width: 320, height: 50, value: "" }, closing = (): unknown[] => asked("Input.").map(({ params }) => params["key"]);
+it.skipIf(process.platform === "win32")("has each frame note its lists on a Mac, where they close by themselves, and closes there what does not", () => withFakeBrowser("mac", async ({ browser, asked, gone }) => {
+  const page = await browser.openPage(EVENTS), of = { x: 160, y: 100, width: 320, height: 50, value: "" }, closed = (): unknown[] => ran(asked, closeFieldScript);
   await page.evaluate("frame ads session-1");
   await until(() => asked("Page.addScript", "session-2").length > 0);
-  for (const session of ["session-1", "session-2"]) expect(asked("Page.addScript", session).map(({ params }) => [params["source"], params["worldName"], params["runImmediately"]])).toEqual([[noteListsScript, WORLD, true]]);
-  const opened = async (kind: string) => { await page.evaluate(`open ${JSON.stringify([{ ...of, kind }])}`); return (await page.opened())?.pick.kind; };
-  expect([await opened("list"), closing()]).toEqual(["list", []]);
-  expect([await opened("date"), closing()]).toEqual(["date", ["Escape"]]);
+  for (const session of ["session-1", "session-2"]) expect(asked("Page.addScript", session).map(({ params }) => [params["source"], params["worldName"], params["runImmediately"]])).toEqual([[String(noteListsScript), WORLD, true]]);
+  const opened = async (kind: string, anew = false) => { await page.evaluate(`open ${JSON.stringify([{ ...of, kind }])}`); return (await page.opened(() => anew))?.pick.kind; };
+  // one that was noted is told of once, by whoever looks last
+  const told = () => ran(asked, toldFieldScript);
+  expect([await opened("list", true), told(), await opened("list"), told(), closed()]).toEqual([undefined, [], "list", ["page-1"], []]);
+  expect([await opened("date"), closed()]).toEqual(["date", ["page-1"]]);
+  for (const kind of ["list", "date"]) expect([kind, await behind(page, asked, { ...of, kind })]).toEqual([kind, []]);
   page.close();
   await gone();
 }));
@@ -1530,17 +1653,17 @@ it.skipIf(process.platform === "win32")("tells of the file that a field asks for
   const first = await now();
   expect([first, told]).toEqual([{ id: expect.any(String), from: "jobs.example", takes: ".pdf", many: true }, 1]);
   expect(await page.gives(first!.id, ["/a/cv.pdf", "/a/b.pdf"], () => undefined)).toBe(true);
-  expect([page.file(), told, asked("DOM.setFileInputFiles")]).toMatchObject([undefined, 2, [{ params: { files: ["/a/cv.pdf", "/a/b.pdf"], backendNodeId: 1 } }]]);
+  expect([page.file(), told, asked("DOM.setFileInputFiles")]).toMatchObject([undefined, 2, [{ params: { files: ["/a/cv.pdf", "/a/b.pdf"], objectId: "node 1 in page-1" } }]]);
   expect(await page.gives(first!.id, ["/a/cv.pdf"], () => undefined)).toBe(false);
   // Chrome tells it on the session that the frame is on, which has to have asked for that
   await page.evaluate("frame ads session-1");
   await page.evaluate(`asks ads ${JSON.stringify(one)}`);
   const second = await now();
   expect(second).toEqual({ id: expect.any(String), from: "ads.example" });
-  for (const session of ["session-1", "session-2"]) expect(asked("Page.", session).slice(0, 2)).toMatchObject([{ method: "Page.enable" }, { method: "Page.setInterceptFileChooserDialog", params: { enabled: true } }]);
+  for (const session of ["session-1", "session-2"]) expect(asked("Page.", session).filter(({ method }) => method !== "Page.screencastFrameAck").slice(0, 2)).toMatchObject([{ method: "Page.enable" }, { method: "Page.setInterceptFileChooserDialog", params: { enabled: true } }]);
   expect(await page.gives(second!.id, ["/a/cv.pdf", "/a/b.pdf"], () => undefined)).toBe(false);
   expect(await page.gives(second!.id, ["/a/cv.pdf"], () => undefined)).toBe(true);
-  expect(asked("DOM.setFileInputFiles", "session-2").map(({ params }) => params)).toEqual([{ files: ["/a/cv.pdf"], backendNodeId: 2 }]);
+  expect(asked("DOM.setFileInputFiles", "session-2").map(({ params }) => params)).toEqual([{ files: ["/a/cv.pdf"], objectId: "node 2 in ads" }]);
   // it goes with its frame, and one of a script without a field is none
   await page.evaluate(`asks ads ${JSON.stringify(one)}`);
   expect(await now()).toBeDefined();
@@ -1602,8 +1725,60 @@ it.skipIf(process.platform === "win32")("gives a field no file once whoever has 
   // with another page there is nobody to tell it to
   await ask();
   await page.go({ url: "https://example.com/next" });
-  await until(() => page.url() === "https://example.com/next");
-  expect([page.file(), cancels()]).toEqual([undefined, 3]);
+  // its address may be told a moment before it is there
+  await until(() => page.file() === undefined);
+  expect([page.url(), page.file(), cancels()]).toEqual(["https://example.com/next", undefined, 3]);
+  page.close();
+  await gone();
+}));
+
+it.skipIf(process.platform === "win32")("gives a file to the field that asked for it or to none, though another page is just coming, and says that it was given only where Chrome does", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
+  const page = await browser.openPage(EVENTS), ask = async () => { await page.evaluate(`asks here ${JSON.stringify({ from: "jobs.example", takes: "", many: false, folder: false })}`); await page.look(); return page.file()!; }, given = () => asked("DOM.setFileInputFiles").map(({ params }) => Object.keys(params).sort());
+  let left = 0;
+  const gives = (id: string) => page.gives(id, ["/a/cv.pdf"], () => { left += 1; });
+  // under way to another page: that comes before Chrome's word that the field has gone
+  const first = await ask(), goes = page.go({ url: NEXT });
+  expect(await gives(first.id)).toBe(false);
+  await goes;
+  await until(() => page.file() === undefined);
+  // of the same site it may be the same page still, so that it is asked for until another one is there
+  const second = await ask();
+  await page.go({ url: `${FIRST}?awaited` });
+  await until(() => page.url() === `${FIRST}?awaited`);
+  expect([page.file()?.id, await gives(second.id)]).toEqual([second.id, false]);
+  await page.evaluate("arrives");
+  await until(() => page.file() === undefined);
+  const third = await ask();
+  await page.evaluate(`moves ${NEXT}`);
+  await until(() => page.url() === NEXT);
+  expect(page.file()).toEqual(third);
+  // another site has no part in it from the first word of it on
+  await page.go({ url: `${ELSEWHERE}awaited` });
+  await until(() => page.url() === `${ELSEWHERE}awaited`);
+  expect([page.file(), await gives(third.id)]).toEqual([undefined, false]);
+  await page.evaluate("arrives");
+  expect(await gives((await ask()).id)).toBe(true);
+  // what a page asks for that is there before its address is told stays
+  const before = page.document();
+  await page.go({ url: `${FIRST}?belated` });
+  await until(() => page.document() !== before);
+  await page.evaluate(`asks here ${JSON.stringify({ from: "jobs.example", takes: "", many: false, folder: false })}`);
+  await until(() => page.file() !== undefined);
+  const early = page.file();
+  expect([page.url(), early]).toEqual([`${ELSEWHERE}awaited`, expect.anything()]);
+  await page.evaluate("arrives");
+  await until(() => page.url() === `${FIRST}?belated`);
+  expect([page.url(), page.file()]).toEqual([`${FIRST}?belated`, early]);
+  // a frame that goes takes the answer with it
+  await page.evaluate("frame ads session-1");
+  await page.evaluate(`asks ads ${JSON.stringify({ from: "ads.example", takes: "", many: false, folder: false })}`);
+  await page.look();
+  const never = page.gives(page.file()!.id, ["/a/404"], () => undefined);
+  await until(() => asked("DOM.setFileInputFiles", "session-2").length === 1);
+  await page.evaluate("leaves ads");
+  expect(await never).toBe(false);
+  // never by a number, which may be that of another field by then
+  expect([given(), left]).toEqual([Array.from({ length: 3 }, () => ["files", "objectId"]), 0]);
   page.close();
   await gone();
 }));
@@ -1613,8 +1788,11 @@ it.skipIf(process.platform === "win32")("takes a page that draws the same pictur
   const page = await browser.openPage({ ...EVENTS, onFrame: (frame) => frames.push(drawn(frame!)) });
   /** how long after these scripts the page was taken as it is, as the browser saw it */
   const taken = async (...scripts: string[]): Promise<number> => {
+    // else Chrome draws fewer than three, as one from before waits there still
+    await page.evaluate("acknowledged");
     const [before, from] = [asked("Page.captureScreenshot").length, asked("Runtime.evaluate").length];
-    for (const script of scripts) await page.evaluate(script);
+    // the later ones are there before any picture of the first is acknowledged
+    await Promise.all(scripts.map((script) => page.evaluate(script)));
     await until(() => asked("Page.captureScreenshot").length > before);
     return asked("Page.captureScreenshot")[before]!.at - asked("Runtime.evaluate")[from]!.at;
   };
@@ -1800,10 +1978,29 @@ for (const [whose, theirs] of [
   expect(lock()).toBe(theirs);
 }));
 
-it.skipIf(process.platform === "win32")("does not blame a lock that lies on the profile for a start that failed for another reason", () => withFakeBrowser("leaves", async ({ browser, lock, hold }) => {
+it.skipIf(process.platform === "win32")("does not blame a lock that lies on the profile for a start that failed for another reason, and tells what the browser said", () => withFakeBrowser("leaves", async ({ browser, lock, hold }) => {
   hold("another-pc-4242");
   const failure = await browser.openPage(EVENTS).then(() => null, (error: unknown) => error as Error);
-  expect(failure).toBeInstanceOf(Error);
-  expect(failure?.message).not.toContain("another-pc-4242");
+  expect(failure?.message).toBe("Chrome did not start: the browser ended as it started. It said: Failed to create a lock: Permission denied (13)");
   expect(lock()).toBe("another-pc-4242");
+}));
+
+it.skipIf(process.platform === "win32")("adjusts only moving JPEGs and restarts the encoder once per quality change", () => withFakeBrowser("", async ({ browser, asked, gone }) => {
+  const page = await browser.openPage(EVENTS);
+  try {
+    let now = 0;
+    using _clock = spyOn(performance, "now").mockImplementation(() => now);
+    const quality = () => asked("Page.startScreencast").map(({ params }) => params["quality"]);
+    page.setCongested!(true);
+    await page.look();
+    expect(quality()).toEqual([65, 40]);
+    page.setCongested!(false);
+    await page.look();
+    expect(quality()).toEqual([65, 40]);
+    now = 2_100;
+    page.setCongested!(false);
+    await page.look();
+    expect(quality()).toEqual([65, 40, 65]);
+    expect(asked("Page.stopScreencast")).toHaveLength(2);
+  } finally { page.close(); await gone(); }
 }));

@@ -21,14 +21,16 @@ export function alertStatus(status: AgentStatus, backgroundWorkRuns: boolean | u
   return backgroundWorkRuns === true && !isAgentBusy(status) ? "working" : status;
 }
 
-export function paneTitle(pane: Pick<PaneInfo, "pane_id" | "cwd" | "terminal_title" | "terminal_title_stripped">): string {
+export function paneTitle(pane: Pick<PaneInfo, "pane_id" | "cwd" | "terminal_title" | "terminal_title_stripped"> & { title?: string | null | undefined }): string {
   const title = pane.terminal_title_stripped ?? pane.terminal_title;
+  // an agent's own report of its title; herdr-core gives the terminal's as the pane's title too where there is none
+  if (pane.title?.trim() && pane.title !== pane.terminal_title && pane.title !== pane.terminal_title_stripped) return pane.title;
   // herdr-core reports a title no program set as "": that is none, and the folder names the pane (#3231)
   return title?.trim() ? title : pane.cwd || pane.pane_id;
 }
 
 export function pushPaneTitle(pane: Parameters<typeof paneTitle>[0] & Pick<PaneInfo, "agent" | "label">): string {
-  return pane.label?.trim() || shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent, true)) || pane.pane_id;
+  return pane.label?.trim() || shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent, true)) || shortPathTitle(pane.cwd ?? "") || pane.pane_id;
 }
 
 /**
@@ -118,7 +120,7 @@ export function paneNotificationTag(paneId: string, machineId = "local"): string
  * `workers`: also the finish of an agent whose finish another agent hears of and goes on with (`FinishAlert`); absent is off.
  */
 export type DoneAlerts = "off" | "long" | "always";
-/** The languages an alert's words come in: the app's own (next/bridge/lib/i18n/language.ts). */
+/** The languages an alert's words come in: the app's own (apps/web/bridge/lib/i18n/language.ts). */
 export type AlertLanguage = "en" | "ko" | "ja" | "zh";
 export interface AlertPrefs {
   input: boolean;

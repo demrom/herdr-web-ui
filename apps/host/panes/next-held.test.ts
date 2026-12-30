@@ -1,14 +1,14 @@
 import { expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { agentOf } from "../../../next/agents/index.ts";
-import { piRecords } from "../../../next/agents/pi/records.ts";
-import { Chats, nameOf } from "../../../next/server/chats.ts";
-import { Questions } from "../../../next/server/questions.ts";
-import { Receipts } from "../../../next/server/receipts.ts";
-import type { Input, Runtime } from "../../../next/server/runtime.ts";
-import { Talk } from "../../../next/server/talk.ts";
-import { Turns } from "../../../next/server/turns.ts";
+import { agentOf } from "../../../packages/agents/index.ts";
+import { piRecords } from "../../../packages/agents/pi/records.ts";
+import { Chats, nameOf } from "../../../packages/api/chats.ts";
+import { Questions } from "../../../packages/api/questions.ts";
+import { Receipts } from "../../../packages/api/receipts.ts";
+import type { Input, Runtime } from "../../../packages/api/runtime.ts";
+import { Talk } from "../../../packages/api/talk.ts";
+import { Turns } from "../../../packages/api/turns.ts";
 import { withTempDir } from "../../../packages/protocol/fs-test-helpers.ts";
 import { omoSessionFolder } from "../agents/omo/omo.ts";
 import { holdSession } from "../agents/omo/session.fixture.ts";
@@ -25,7 +25,7 @@ it("keeps an OmO pane to the record its process holds, whatever its terminal sho
   const write = (id: string, ...said: string[]): void => writeFileSync(join(dir, `2026-12-28T00-00-00-000Z_${id}.jsonl`), [{ type: "session", id, cwd, timestamp: "2026-12-28T00:00:00.000Z" },
     ...said.map((text, at) => ({ type: "message", id: `${id}${at}`, parentId: at ? `${id}${at - 1}` : null, message: { role: at % 2 ? "assistant" : "user", content: [{ type: "text", text }] } }))].map((line) => `${JSON.stringify(line)}\n`).join(""));
   const hold = (id: string): void => { rmSync(join(dir, "session-holders"), { recursive: true, force: true }); holdSession(dir, id, process.pid, cwd); };
-  const line = readFileSync(new URL("../../../next/agents/omo/recordings/5.1.188-working-56.ansi", import.meta.url), "utf8"), typed: Input[] = [];
+  const line = readFileSync(new URL("../../../packages/agents/omo/recordings/5.1.188-working-56.ansi", import.meta.url), "utf8"), typed: Input[] = [];
   let terminal = "", busy = true;
   const none = (): never => { throw new Error("Only looks"); };
   const runtime: Runtime = proving({
@@ -248,4 +248,23 @@ it("knows two conversations apart in which nobody has said anything yet, and kee
   writeFileSync(join(dir, "2026-12-28T00-00-00-000Z_begun-a.jsonl"), [{ type: "session", id: "begun-a", cwd: process.cwd(), timestamp: "2026-12-28T00:00:00.000Z" }, { type: "message", id: "a0", parentId: null, message: { role: "user", content: "Only in one" } }].map((line) => `${JSON.stringify(line)}\n`).join(""));
   leaves = Infinity;
   expect(await chats.read("p")).toMatchObject({ conversation: first.conversation, entries: [{ text: "Only in one" }] });
+}));
+
+it("types nothing for a conversation that an OmO may be leaving, though the list saw it alone a moment ago", inHome(async (home) => {
+  const { own, dir, typed, chats, talk } = await quoted(home, () => false), cwd = process.cwd();
+  // it had this one before, so no new folder tells that it takes it up again
+  mkdirSync(join(dir, "session-holders", "earlier"));
+  writeFileSync(join(dir, "2026-12-28T00-00-00-000Z_earlier.jsonl"), `${JSON.stringify({ type: "session", id: "earlier", cwd, timestamp: "2026-12-28T00:00:00Z" })}\n`);
+  // long after the last change of that folder, and all of it within the second for which the list is kept
+  setSystemTime(new Date(Date.now() + 60_000));
+  using _clock = spyOn(performance, "now").mockImplementation(() => 5_000_000);
+  try {
+    expect((await chats.read("p")).conversation).toBe(own);
+    // as /resume does: the next one is noted while this one still is
+    holdSession(dir, "earlier", process.pid, cwd);
+    expect(await talk.message("p", message(own))).toMatchObject({ result: "refused", why: "conversation" });
+    rmSync(join(dir, "session-holders", "one"), { recursive: true });
+    expect(await talk.message("p", message(own))).toMatchObject({ result: "refused", why: "conversation" });
+    expect(typed).toEqual([]);
+  } finally { setSystemTime(); }
 }));

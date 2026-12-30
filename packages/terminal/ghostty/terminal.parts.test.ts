@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
-import { openPage, type Page } from "../../../next/bridge/lib/page.fixture.ts";
+import { openPage, type Page } from "../../../apps/web/bridge/lib/page.fixture.ts";
 import { GhosttyTerminal } from "./terminal.ts";
 import { GhosttyVt } from "./vt.ts";
 
@@ -179,24 +179,6 @@ describe("drawing paced through a flood", () => {
     const t = await clockedTerminal();
     const chunk = new TextEncoder().encode(`${"가".repeat(5000)}\r\n`);
     for (let at = 0; at < 1000; at += 16) setTimeout(() => t.term.write(chunk), at);
-    t.until(1000);
-    const late = t.drawn.filter((at) => at >= 300);
-    expect(late.length).toBeGreaterThan(0);
-    expect(late.length).toBeLessThanOrEqual(8);
-    for (let i = 1; i < late.length; i++) expect(late[i]! - late[i - 1]!).toBeGreaterThanOrEqual(96);
-  });
-
-  test("output reported parsed as the mount reports it, with nothing predicted, keeps the flood's pause", async () => {
-    const t = await clockedTerminal();
-    const chunk = `${"x".repeat(5000)}\r\n`;
-    let seq = 0;
-    for (let at = Math.ceil(t.elapsed()); at < 1000; at += 16) {
-      setTimeout(() => {
-        const frame = ++seq;
-        t.term.noteOutputReceived(frame, true);
-        t.term.write(chunk, () => t.term.noteOutputParsed(frame));
-      }, at - t.elapsed());
-    }
     t.until(1000);
     const late = t.drawn.filter((at) => at >= 300);
     expect(late.length).toBeGreaterThan(0);

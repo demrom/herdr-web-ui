@@ -18,7 +18,6 @@ const allowed: Record<string, string> = {
     'chmod +x "$RUNNER_TEMP/herdr-bin/herdr"',
     'echo "$RUNNER_TEMP/herdr-bin" >> "$GITHUB_PATH"',
   ].join("\n"),
-  "ci.yml/browser-other/Pinned ffmpeg for the relay media run": "bash scripts/ci-ffmpeg.sh --pinned",
   "windows-terminal-qa.yml/qa/Install checksum-pinned herdr 0.9.3": [
     "$zip = Join-Path $env:RUNNER_TEMP 'herdr-windows-x86_64.zip'",
     "$dir = Join-Path $env:RUNNER_TEMP 'herdr-bin'",
@@ -65,9 +64,6 @@ test("the GitHub job token given to release downloads is step-local and runs onl
             PTY_TREE: "${{ steps.pty-trees.outputs.pty }}",
             LAUNCHER_TREE: "${{ steps.pty-trees.outputs.launcher }}",
           } : {}),
-          ...(label === "ci.yml/browser-other/Pinned ffmpeg for the relay media run" ? {
-            FFMPEG_PREBAKED: "/opt/ffmpeg-static/b6.1.1/ffmpeg.gz",
-          } : {}),
         });
         actual.push([label, step.run?.trim()]);
       }
@@ -81,6 +77,7 @@ const otherUses = [
   "android-play.yml/verify/Verify release and download attested shell",
   "android-play.yml/upload/Pick versionCode and versionName from Google Play",
   "android-play.yml/upload/Upload to Google Play",
+  "beta.yml/before-shell/Fetch and verify the shell of the release",
   "beta.yml/pick/Pick the beta version",
   "beta.yml/pick/Find the nightly APK",
   "beta.yml/pick/Find the Rust PTY host",
@@ -106,9 +103,11 @@ const otherUses = [
   "relay-deploy.yml/changes/Compare with the newest deploy's receipt",
   "release-validate.yml/reuse/Ask whether main's CI already passed this commit",
   "release-validate.yml/render/Find the last published Ovis release",
+  "release.yml/before-shell/Fetch and verify the shell of the release",
   "release.yml/publish/Publish the validated commit",
   "release.yml/shell-attach/Attach the shell tarball and its SHA-256 to the release",
   "release.yml/shell-deploy/Fetch the previous release's shell",
+  "shell-preview.yml/before-shell/Fetch and verify the shell of the release",
   "shell-preview.yml/shell-deploy/Fetch the previous release's shell",
 ];
 

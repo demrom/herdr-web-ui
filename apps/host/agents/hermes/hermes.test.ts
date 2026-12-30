@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { createHermesStore, reuseToolCall } from "./hermes.fixture.ts";
 import { withTempDir } from "../../../../packages/protocol/fs-test-helpers.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -26,7 +27,6 @@ import { ConversationNotStarted, ConversationUnavailable, HistoryChanged, TRANSC
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { toolSummary } from "../common/transcript-records.ts";
 import { hermesLauncherArgv } from "../../fixtures/hermes-installed-launcher.ts";
-import { conversationFinishPresented } from "../../../web/src/lib/panePresentation.ts";
 
 describe("hermes paths", () => {
   it("computes default hermes home and db path", () => {
@@ -65,6 +65,46 @@ describe("hermes process identification", () => {
 });
 
 describe("a Hermes process's own store", () => {
+  it.skipIf(process.platform !== "linux")("finds a named launcher profile without an inherited HERMES_HOME", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hermes-launcher-"));
+    const profile = join(home, ".hermes", "profiles", "work");
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, "state.db"), "");
+    symlinkSync(profile, join(home, ".hermes", "profiles", "alias"));
+    const child = Bun.spawn(["/bin/cat"], { env: { HOME: home }, stdin: "pipe" });
+    try {
+      const lookup = (...args: string[]) => processHermesHome(child.pid, [...hermesLauncherArgv, ...args]);
+      expect(await lookup("-p", "work", "--cli", "--resume", "previous")).toBe(profile);
+      expect(await lookup("--resume", "previous", "-p", "work")).toBe(profile);
+      expect(await lookup("--cli", "-r", "previous", "--profile", "Work")).toBe(profile);
+      expect(await lookup("--resume=previous", "--profile=work")).toBe(profile);
+      expect(await lookup("--resume", "previous", "--", "-p", "work")).toBeNull();
+      expect(await lookup("--resume", "previous", "-q", "--profile=work")).toBeNull();
+      expect(await lookup("--resume", "--", "-p", "work")).toBeNull();
+      expect(await lookup("--profile=work")).toBe(profile);
+      expect(await lookup("--profile", "work")).toBe(profile);
+      writeFileSync(join(home, ".hermes", "state.db"), "");
+      for (const name of ["Default", "default"]) {
+        const shadow = join(home, ".hermes", "profiles", name);
+        mkdirSync(shadow);
+        writeFileSync(join(shadow, "state.db"), "");
+      }
+      expect(await lookup("-p", "Default")).toBeNull();
+      expect(await lookup("--profile= DEFAULT ")).toBeNull();
+      expect(await lookup("-p", "Work")).toBe(profile);
+      expect(await lookup("--profile", " WoRk ")).toBe(profile);
+      expect(await lookup("--profile=WORK")).toBe(profile);
+      expect(await lookup("--", "-p", "work")).toBeNull();
+      expect(await lookup("-p", "../profiles/work")).toBeNull();
+      expect(await lookup("-p", "alias")).toBeNull();
+      expect(await lookup("-p", "missing")).toBeNull();
+    } finally {
+      child.kill();
+      await child.exited;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("reads HERMES_HOME from the process environment and caches it by process identity", async () => {
     const home = mkdtempSync(join(tmpdir(), "hermes-process-home-"));
     const child = Bun.spawn([process.execPath, "-e", "console.log('ready'); for await (const _ of Bun.stdin.stream()) {}"], {
@@ -220,8 +260,6 @@ describe("hermes message rows parsing", () => {
     expect(phases([go, reply(2, "Failed.", { display_kind: "failed_turn" })])).toEqual([null]);
     expect(phases([go, reply(2, "…", { display_kind: "hidden" })])).toEqual([null]);
     expect(phases([go, row(2, "assistant", { content: "Partial." })])).toEqual([null]);
-    expect(conversationFinishPresented({ source: "hermes-transcript", turns: parseHermesRows(ended) })).toBe(true);
-    expect(conversationFinishPresented({ source: "hermes-transcript", turns: parseHermesRows(ended.slice(0, 3)) })).toBe(false);
   });
 
   // Hermes' deferred-tool bridge (tools/tool_search.py): a batch of local tools is split before it is stored, one
@@ -430,32 +468,7 @@ describe("hermesConversationPage SQLite integration", () => {
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), "hermes-sqlite-test-"));
     dbPath = join(tempDir, "state.db");
-    const db = new Database(dbPath);
-    db.exec(`
-      CREATE TABLE sessions (
-        id TEXT PRIMARY KEY,
-        model TEXT,
-        model_config TEXT,
-        started_at REAL NOT NULL,
-        input_tokens INTEGER DEFAULT 0,
-        output_tokens INTEGER DEFAULT 0,
-        reasoning_tokens INTEGER DEFAULT 0
-      );
-      CREATE TABLE messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        session_id TEXT NOT NULL,
-        role TEXT NOT NULL,
-        content TEXT,
-        tool_call_id TEXT,
-        tool_calls TEXT,
-        tool_name TEXT,
-        reasoning TEXT,
-        timestamp REAL NOT NULL,
-        active INTEGER NOT NULL DEFAULT 1,
-        compacted INTEGER NOT NULL DEFAULT 0
-      );
-    `);
-    db.close();
+    createHermesStore(dbPath);
     forgetHermesTranscriptState();
   });
 
@@ -1009,19 +1022,9 @@ describe("hermesConversationPage SQLite integration", () => {
   });
 
   it("scopes full tool output references to transcript generation and rejects cross-session reused IDs", () => {
-    const db = new Database(dbPath);
     const outputA = "output-a-".repeat(500);
     const outputB = "output-b-".repeat(500);
-    try {
-      db.query("INSERT INTO sessions (id, model, started_at) VALUES ('s-a', 'm', 1700000100)").run();
-      db.query("INSERT INTO sessions (id, model, started_at) VALUES ('s-b', 'm', 1700000200)").run();
-      db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('s-a', 'assistant', ?, 1700000101)")
-        .run(JSON.stringify([{ id: "reused-call", function: { name: "bash", arguments: "{}" } }]));
-      db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES ('s-a', 'tool', ?, 'reused-call', 'bash', 1700000102)").run(outputA);
-      db.query("INSERT INTO messages (session_id, role, tool_calls, timestamp) VALUES ('s-b', 'assistant', ?, 1700000201)")
-        .run(JSON.stringify([{ id: "reused-call", function: { name: "bash", arguments: "{}" } }]));
-      db.query("INSERT INTO messages (session_id, role, content, tool_call_id, tool_name, timestamp) VALUES ('s-b', 'tool', ?, 'reused-call', 'bash', 1700000202)").run(outputB);
-    } finally { db.close(); }
+    reuseToolCall(dbPath, "reused-call", ["s-a", outputA], ["s-b", outputB]);
 
     const pageA = hermesConversationPage("s-a", dbPath);
     const pageB = hermesConversationPage("s-b", dbPath);

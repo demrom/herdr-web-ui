@@ -47,12 +47,12 @@ import { adoptLegacyEnv, logRenamed } from "../host/platform/legacy-env.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../host/routes/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { followSavedPort, GIVEN_STATE_DIR_VARIABLE, LOG_FILE, movePort, origin, OWNER_FILE, PID_FILE, pidIn, port, runningStateDir, settleContext, settleRequestedStateDir, settleStateDir, STATE_DIR, warnShadowed } from "./plugin-context.ts";
-import { forgetServer, liveProcess, provedServer, recordedPid, recordedServer, takeTurn, writeRecord } from "./plugin-record.ts";
+import { forgetServer, liveProcess, provedServer, provedServerAt, recordedPid, recordedServer, takeTurn, writeRecord } from "./plugin-record.ts";
 import { type AppHealth, appHealth, bridgeHealth, health, healthError, noNetwork, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
 import { NO_NETWORK, NO_NETWORK_HINT } from "../../packages/sdk/no-network.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
 import { pair, phone } from "./plugin-pair.ts";
-import { handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
+import { browserCommand, handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
 import { exitAfterOutput, watchOutputStreams } from "./cli-output.ts";
 import type { McpCommandDeps } from "./mcp-server.ts";
 
@@ -70,6 +70,16 @@ async function runMcpCli(args: readonly string[], deps: McpCommandDeps = {}): Pr
   if (signalled) process.exit(code);
   return await exitAfterOutput(code);
 }
+/**
+ * The state dir of this plugin's server. Run by hand, without herdr's HERDR_PLUGIN_STATE_DIR: a server started from a
+ * checkout keeps its own dir while it runs; otherwise the dir herdr gives the plugin, where its startup hook wrote.
+ */
+function requestedStateDir(): string {
+  const own = ownDir(join(homedir(), ".local", "state"));
+  const plugins = join(herdrStateDir(process.env, platform(), homedir()), "plugins");
+  const managed = [PLUGIN_ID, LEGACY_PLUGIN_ID].map((id) => join(plugins, id)).find((dir) => existsSync(dir)) ?? join(plugins, PLUGIN_ID);
+  return process.env["HERDR_PLUGIN_STATE_DIR"] ?? (pidIn(join(own, "server.pid")) !== null || !existsSync(managed) ? own : managed);
+}
 if (early.kind === "help" && (words[0] === "sdk" || words[1] === "sdk" || words[0] === "mcp" || words[1] === "mcp")) {
   process.stdout.write(early.text);
   await exitAfterOutput(0);
@@ -77,23 +87,20 @@ if (early.kind === "help" && (words[0] === "sdk" || words[1] === "sdk" || words[
 if (early.kind === "run" && (early.command === "sdk" || early.command === "mcp")) {
   // the Ovis this command belongs to, as `ovis status` finds it, unless OVIS_URL or --url names another
   // the settings read over the environment as started, as `ovis status` reads them: a file's old name gives way only to a new name set before this run adopted the shell's old ones
-  const ownHost = async () => commandServer(process.env, () => readPluginSettings(startedWith, homedir()), homedir());
+  let read: ReturnType<typeof readPluginSettings> = {};
+  // read again for each connection: `ovis sdk follow` finds a server that restarted on another port, and its token with it
+  const ownHost = async () => commandServer(process.env, () => read = readPluginSettings(startedWith, homedir()), homedir());
+  const ownToken = { value: () => read["OVIS_TOKEN"], provedAt: (url: string) => { settleRequestedStateDir(requestedStateDir()); return provedServerAt(url); } };
   await exitAfterOutput(early.command === "sdk"
-    ? await (await import("./sdk-cmd.ts")).runSdkCommand(early.args, { ownHost })
-    : await runMcpCli(early.args, { ownHost }));
+    ? await (await import("./sdk-cmd.ts")).runSdkCommand(early.args, { ownHost, ownToken })
+    : await runMcpCli(early.args, { ownHost, ownToken }));
 }
 
 const CONFIG_DIR = pluginConfigDir(process.env, homedir());
 adoptLegacyConfig(CONFIG_DIR);
 logRenamed(renameLegacySettings(CONFIG_DIR, startedWith));
 const ROOT = resolve(process.env["HERDR_PLUGIN_ROOT"] ?? SERVER_ROOT);
-const DEFAULT_STATE_DIR = ownDir(join(homedir(), ".local", "state"));
-const HERDR_PLUGIN_STATE = join(herdrStateDir(process.env, platform(), homedir()), "plugins");
-const MANAGED_STATE_DIR = [PLUGIN_ID, LEGACY_PLUGIN_ID].map((id) => join(HERDR_PLUGIN_STATE, id)).find((dir) => existsSync(dir)) ?? join(HERDR_PLUGIN_STATE, PLUGIN_ID);
-// run by hand, without herdr's HERDR_PLUGIN_STATE_DIR: a server started from a checkout keeps its
-// own dir while it runs; otherwise the dir herdr gives the plugin, where its startup hook wrote
-const REQUESTED_STATE_DIR = process.env["HERDR_PLUGIN_STATE_DIR"]
-  ?? (pidIn(join(DEFAULT_STATE_DIR, "server.pid")) !== null || !existsSync(MANAGED_STATE_DIR) ? DEFAULT_STATE_DIR : MANAGED_STATE_DIR);
+const REQUESTED_STATE_DIR = requestedStateDir();
 settleRequestedStateDir(REQUESTED_STATE_DIR);
 /**
  * Without it a second start found the first one's server spawned but not on its port yet, spawned
@@ -713,11 +720,13 @@ async function statusJson(): Promise<number> {
   const told = answer !== null && (answer.devices != null || answer.strict) ? await accountTold() : null;
   const account = told !== null && "problem" in told ? null : told;
   let serverId: string | null = null;
+  let unlisted = false;
   if (answer !== null) {
     try {
       const response = await serverFetch("/api/relay", { signal: AbortSignal.timeout(1500) });
-      const body = response.ok ? await response.json() as { server_id?: unknown } : null;
+      const body = response.ok ? await response.json() as { server_id?: unknown; pass?: { state?: unknown } } : null;
       if (typeof body?.server_id === "string" && /^[0-9a-f]{32}$/.test(body.server_id)) serverId = body.server_id;
+      unlisted = body?.pass?.state === "not_listed";
     } catch {}
   }
   const phase = answer?.relay ?? null;
@@ -730,11 +739,23 @@ async function statusJson(): Promise<number> {
     account: account?.account ?? null,
     account_known: account !== null,
     waiting_for_add: account?.waiting ?? null,
-    // the PC cannot read its own account state, and lets only itself in: what it cannot read
-    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : null,
+    // the PC cannot read its own account state, and lets only itself in: what it cannot read. Or its account does not list it
+    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : unlisted && account?.account != null ? NOT_LISTED : answer === null && await withoutRuntime() ? NO_RUNTIME : null,
   })}\n`);
   return 0;
 }
+
+/** Said where this PC is bound to an account whose service answers that it does not list it (`pass.state` in GET /api/relay). */
+const NOT_LISTED = "This PC's Ovis account does not list it, so the account's devices may not reach it through the relay. To add it again, run ovis logout and then ovis login: every device then has to sign in or pair again.";
+const accountUnlisted = async (): Promise<boolean> => {
+  try {
+    const response = await serverFetch("/api/relay", { signal: AbortSignal.timeout(1500) });
+    return response.ok && (await response.json() as { pass?: { state?: unknown } }).pass?.state === "not_listed";
+  } catch { return false; }
+};
+/** Said where Ovis itself answers but its health does not: the program its terminals run in is away. */
+const NO_RUNTIME = `Ovis answers, but the program its terminals run in (herdr-core or herdr) does not. Its log: ${LOG_FILE}`;
+const withoutRuntime = async (): Promise<boolean> => !machineProfile && !noNetwork() && await bridgeHealth() !== null;
 
 /** Reporting "down" is not an action failure: herdr logs a nonzero exit as failed. */
 async function status(args: readonly string[] = []): Promise<number> {
@@ -745,12 +766,13 @@ async function status(args: readonly string[] = []): Promise<number> {
   process.stdout.write(`${answer !== null ? "running" : unasked ? "unknown" : "down"} ${origin}${pid === null ? "" : ` (pid ${pid})`}${unasked ? `: ${NO_NETWORK}` : ""}\n`);
   if (unasked) process.stderr.write(`${NO_NETWORK_HINT}\n`);
   // on stderr: install.sh reads status's stdout lines, and a folder's name could begin with "running"
-  if (answer === null) process.stderr.write(stateDirWayOut());
+  if (answer === null) process.stderr.write(await withoutRuntime() ? `${NO_RUNTIME}\n` : stateDirWayOut());
   if (typeof answer?.engineDown === "string") process.stdout.write(`engine: down${answer.engineDown === "" ? "" : ` (${answer.engineDown})`}\n`);
   // only to the app's owner, whose answer lists the device groups below: nobody else is told the account
   const account = answer?.devices == null ? null : await accountOf();
   if (account !== null) {
     process.stdout.write(`account: ${account.account === null ? "none (run ovis login)" : `${shortAccount(account.account)} (${account.members} device${account.members === 1 ? "" : "s"})`}\n`);
+    if (account.account !== null && await accountUnlisted()) process.stdout.write(`problem: ${NOT_LISTED}\n`);
   }
   if (typeof answer?.relay === "string") process.stdout.write(`relay: ${answer.relay}\n`);
   // the groups of the app's own answer, which carries no token: on a machine profile's owner socket, or over TCP when
@@ -858,7 +880,7 @@ export async function runPlugin(): Promise<void> {
   const words = process.argv.slice(2);
   // internal (apps/host/supervisor.ts), so it is no command of the CLI's
   if (words[0] === "launcher-handover") await exitAfterOutput(await launcherHandover(words.slice(1)));
-  // asked by the Ovis of another PC (next/server/files-there.ts), and no command that somebody types either
+  // asked by the Ovis of another PC (packages/api/files-there.ts), and no command that somebody types either
   if (words[0] === "read-file") await exitAfterOutput(await (await import("./plugin-read-file.ts")).readFileCommand(words.slice(1)));
   if (words[0] === undefined) await exitAfterOutput(await status());
   const parsed = early;
@@ -899,6 +921,7 @@ export async function runPlugin(): Promise<void> {
     case "phone-setup": return await exitAfterOutput(await phoneSetup());
     case "sdk": return await exitAfterOutput(await (await import("./sdk-cmd.ts")).runSdkCommand(args));
     case "mcp": return await runMcpCli(args);
+    case "browser": return await exitAfterOutput(await browserCommand(args, toolPath()));
     case "skill": return await exitAfterOutput(await skillCommand(args));
   }
 }

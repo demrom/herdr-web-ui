@@ -3,9 +3,7 @@
   "compilerOptions": {
     "exactOptionalPropertyTypes": true,
     "lib": [
-      "ES2022",
-      "ES2024.Promise",
-      "ESNext.Disposable",
+      "ES2023",
       "DOM",
       "DOM.Iterable"
     ],
@@ -24,41 +22,17 @@
   },
   "references": [
     {
-      "path": "../../next/bridge/lib/tsconfig.json"
-    },
-    {
-      "path": "../../packages/crypto/vendor/paseo-e2ee"
-    },
-    {
-      "path": "../../packages/account/tsconfig.web.json"
-    },
-    {
-      "path": "../../packages/ghostty-wasm/tsconfig.web.json"
+      "path": "../../packages/wire/tsconfig.web.json"
     },
     {
       "path": "../../packages/terminal/tsconfig.web.json"
-    },
-    {
-      "path": "../../packages/sdk/tsconfig.web.json"
-    },
-    {
-      "path": "../../packages/crypto/tsconfig.web.json"
-    },
-    {
-      "path": "../../packages/protocol/tsconfig.web.json"
-    },
-    {
-      "path": "../../packages/mux/tsconfig.web.json"
     }
   ],
   "include": [
-    "src"
+    "client"
   ],
   "exclude": [
-    "src/**/*.test.ts",
-    "src/**/*.test.tsx",
-    "src/**/*.fixture.ts",
-    "src/**/*.fake.ts",
-    "src/**/*test-helpers.ts"
+    "**/*.test.ts",
+    "client/vite.config.ts"
   ]
 }

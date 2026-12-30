@@ -24,9 +24,7 @@ import { USAGE_PROVIDERS, UsageService } from "./services/usage/usage.ts";
 import { Telemetry } from "./services/telemetry.ts";
 import { telemetryHarnesses, type TelemetryActive, type TelemetryEvent, type TelemetryStatus } from "../../packages/protocol/telemetry.ts";
 import { NOTICE_VERSION } from "../../packages/protocol/telemetry-notice.ts";
-import { telemetrySettingsSnapshot } from "../web/src/lib/settings.ts";
-import { DEFAULT_SETTINGS } from "../web/src/lib/settings-model.ts";
-import { HerdrSocket } from "../web/src/lib/ws.ts";
+import { telemetrySettings } from "./fixtures/telemetry-settings.ts";
 import { HerdrError, herdrRpc, paneRead, paneSplit, ping, sessionSnapshot, subscribeEvents, tabCreate, workspaceCreate, workspaceClose } from "./herdr/client.ts";
 import { startFakePushService, type FakePushService } from "./services/notify/push.fake.ts";
 import { openAddressPcForward, type AddressPcForward } from "./services/machines/address-pc.ts";
@@ -900,13 +898,7 @@ describe("telemetry API", () => {
     const server = createServer({ port: 0, stateDir: state, token: "", telemetry });
     const url = `http://localhost:${server.port}/api/telemetry`;
     const headers = { "content-type": "application/json", "x-herdr-update": "1", origin: new URL(url).origin };
-    const settings = telemetrySettingsSnapshot({
-      ...DEFAULT_SETTINGS,
-      theme: "light",
-      terminalFontFamily: "private font name",
-      quickReplies: ["private reply"],
-      usageHidden: ["private-account-key"],
-    });
+    const settings = telemetrySettings({ theme: "light", terminalFontCustom: true, quickRepliesCustom: true, quickReplyCount: 1, usageHiddenCount: 1 });
     try {
       const first = await fetch(url);
       expect(first.headers.get("cache-control")).toBe("no-store");
@@ -931,14 +923,8 @@ describe("telemetry API", () => {
       const preview = await seen.json() as TelemetryStatus;
       expect(seen.status).toBe(200);
       expect(preview).toMatchObject({ notice_seen: true, next: { event: "install", settings } });
-      expect(JSON.stringify(preview)).not.toContain("private font name");
-      expect(JSON.stringify(preview)).not.toContain("private reply");
-      expect(JSON.stringify(preview)).not.toContain("private-account-key");
       await telemetry.report();
       expect(sent).toEqual([expect.objectContaining({ event: "install", version: "9.9.9", settings })]);
-      expect(JSON.stringify(sent[0]!.settings)).not.toContain("private font name");
-      expect(JSON.stringify(sent[0]!.settings)).not.toContain("private reply");
-      expect(JSON.stringify(sent[0]!.settings)).not.toContain("private-account-key");
       expect(await (await fetch(url)).json() as TelemetryStatus).toMatchObject({ next: null });
       const later = { ...settings, theme: "dark" as const };
       const unnamed = await post({ settings: later });
@@ -2208,6 +2194,35 @@ describe("workspace and discovery endpoints", () => {
     }
   }, 30_000);
 
+  it("deletes no worktree while somebody in another workspace is in it, also with force, and says who", async () => {
+    const { repo } = committedRepo("ovis-worktree-in-use-");
+    const parent = await workspaceCreate({ cwd: repo, label: "ovis-test-worktree-in-use" }), checkouts = `${repo}-checkouts`, checkout = join(checkouts, "feature"), owned = [parent.workspace.workspace_id];
+    const post = (path: string, body: unknown) => fetch(`${base()}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    try {
+      const opened = (await (await post("/api/worktree/create", { workspace_id: parent.workspace.workspace_id, branch: "ovis-test-in-use", path: checkout })).json()) as WorktreeOpened;
+      owned.push(opened.workspace_id);
+      const remove = (force: boolean) => post("/api/worktree/remove", { workspace_id: opened.workspace_id, force });
+      writeFileSync(join(checkout, "notes.md"), "kept nowhere else\n");
+      // its own shell stays there, and a second one goes to the other workspace
+      const second = await herdrRpc<{ root_pane: { pane_id: string } }>("tab.create", { workspace_id: opened.workspace_id, cwd: checkout, focus: false });
+      const moved = await herdrRpc<{ move_result: { pane: { pane_id: string } } }>("pane.move", { pane_id: second.root_pane.pane_id, destination: { type: "new_tab", workspace_id: parent.workspace.workspace_id }, focus: false });
+      for (const force of [true, false]) {
+        const refused = await remove(force);
+        expect(refused.status).toBe(404);
+        const { error } = (await refused.json()) as ApiError;
+        expect(error.code).toBe("worktree_in_use");
+        expect(error.message).toContain("ovis-test-worktree-in-use");
+        expect(existsSync(join(checkout, "notes.md"))).toBeTrue();
+      }
+      await herdrRpc("pane.close", { pane_id: moved.move_result.pane.pane_id });
+      expect((await remove(true)).status).toBe(200);
+      expect(existsSync(checkout)).toBeFalse();
+    } finally {
+      for (const id of owned.slice(1)) await herdrRpc("worktree.remove", { workspace_id: id, force: true }).catch(() => undefined);
+      try { await closeTestWorkspaces(owned); } finally { rmSync(checkouts, { recursive: true, force: true }); rmSync(repo, { recursive: true, force: true }); }
+    }
+  }, 30_000);
+
   it("hands the checkout the browser confirmed to the delete, so a core refuses one its workspace no longer names (#4211)", async () => {
     const asked: unknown[][] = [];
     const removing = spyOn(herdrClient, "worktreeRemove").mockImplementation(async (...args) => {
@@ -3374,32 +3389,18 @@ describe("WebSocket roles and status push", () => {
       const paneId = created.root_pane.pane_id;
       const desktop = await ws();
       const phone = await ws();
-      const globals = globalThis as unknown as { window?: unknown };
-      const beforeWindow = globals.window;
-      globals.window = globalThis;
-      const hidden = new HerdrSocket(`ws://localhost:${server.port}/ws`);
-      const nextHidden = (matches: (message: import("../../packages/protocol/protocol.ts").ServerMessage) => boolean) =>
-        new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => { off(); reject(new Error("hidden client did not answer")); }, 15_000);
-          const off = hidden.on((message) => {
-            const ack = message.type === "pty-data" ? hidden.outputAcknowledgement(message) : undefined;
-            ack?.();
-            if (matches(message)) { clearTimeout(timeout); off(); resolve(); }
-          });
-        });
+      const hidden = await ws();
       try {
         await attach(desktop, paneId, 120, 40);
-        const ready = nextHidden((m) => m.type === "input-ready" && m.pane_id === paneId && m.ready !== false);
-        hidden.attach(paneId, 100, 30);
-        hidden.connect();
-        await ready;
+        await attach(hidden, paneId, 100, 30);
         await desktop.waitFor((m) => m.type === "pane-geometry" && m.cols === 100, "hidden client's initial grid", 5000);
         await attach(phone, paneId, 53, 33);
         await desktop.waitFor((m) => m.type === "pane-geometry" && m.cols === 53, "phone's grid", 5000);
         await shellSees(desktop, paneId, "33x53");
 
-        hidden.keepSize(paneId);
-        expect(await hidden.pendingAction(paneId, "nonexistent-472", "discard")).toMatchObject({ ok: false });
+        hidden.send({ type: "release-size", pane_id: paneId });
+        hidden.send({ type: "ping", id: 47220 });
+        await hidden.waitFor((m) => m.type === "pong" && m.id === 47220, "the hidden client's release", 5000);
         desktop.seen.length = 0;
         phone.send({ type: "release-size", pane_id: paneId });
         expect(await desktop.waitFor((m) => m.type === "pane-geometry" && m.pane_id === paneId, "remaining terminal's grid", 5000))
@@ -3415,7 +3416,6 @@ describe("WebSocket roles and status push", () => {
         await shellSees(desktop, paneId, "40x120");
       } finally {
         hidden.close();
-        globals.window = beforeWindow;
         desktop.close();
         phone.close();
         await workspaceClose(created.workspace.workspace_id);
@@ -3514,7 +3514,7 @@ describe("WebSocket roles and status push", () => {
   }, 15_000);
 
   it("pushes pane-status and pane-exited for a pane nobody is attached to", async () => {
-    const paneId = qaPaneId!;
+    const paneId = qaPaneId!, leave = new AbortController();
     const watcher = await RecordingSocket.connect(`ws://localhost:${server.port}/ws`);
     try {
       // the collector subscribed to this pane when it was created; prove it by pushing
@@ -3561,6 +3561,28 @@ describe("WebSocket roles and status push", () => {
           .catch(() => false);
       }
       expect(subscribed).toBeTrue();
+      // the new screens are told as well, on their own stream, and of no pane that somebody closed
+      const events = (await fetch(`http://localhost:${server.port}/v1/events`, { signal: leave.signal })).body!.pipeThrough(new TextDecoderStream()).getReader();
+      interface Told { kind: string; id?: string; ended?: { id: string }[] }
+      const listed = Promise.withResolvers<void>();
+      const ended = (async (): Promise<string[]> => {
+        for (let text = ""; ;) {
+          const { value, done } = await events.read();
+          if (done) return [];
+          text += value;
+          const lines = text.split("\n");
+          text = lines.pop()!;
+          for (const line of lines) {
+            const told = line.startsWith("data:") ? JSON.parse(line.slice(5)) as { entities?: Told[]; put?: Told[] } : {}, all = [...told.entities ?? [], ...told.put ?? []];
+            if (all.some(({ kind, id }) => kind === "pane" && id === exitPaneId)) listed.resolve();
+            const over = all.find(({ kind }) => kind === "pc")?.ended?.map(({ id }) => id) ?? [];
+            if (over.includes(exitPaneId)) return over;
+          }
+        }
+      })().catch(() => []);
+      await listed.promise;
+      const other = await herdrRpc<{ workspace: { workspace_id: string }; root_pane: { pane_id: string } }>("workspace.create", { label: "ovis-test-closed", cwd: "/tmp", focus: false });
+      await herdrRpc("workspace.close", { workspace_id: other.workspace.workspace_id });
       await herdrRpc("pane.send_text", { pane_id: exitPaneId, text: "exit\r" });
       const exited = await watcher.waitFor(
         (m) => m.type === "pane-exited" && m.pane_id === exitPaneId,
@@ -3568,7 +3590,9 @@ describe("WebSocket roles and status push", () => {
         10_000,
       );
       expect(exited.type).toBe("pane-exited");
+      expect(await Promise.race([ended, Bun.sleep(15_000).then(() => "never told")])).toEqual([exitPaneId]);
     } finally {
+      leave.abort();
       watcher.close();
     }
   }, 40_000);

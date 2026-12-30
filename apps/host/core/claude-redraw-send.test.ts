@@ -16,6 +16,7 @@ import { PASTE_VOUCHED_MS, PasteWatch } from "./paste-watch.ts";
 import { claudeBox, claudeBoxHolds, claudeBoxWords } from "./claude-box.ts";
 import { createSubmitText } from "./composer.ts";
 import { attachedQueue } from "./pending.fake.ts";
+import { chatSent, noteSubmitted } from "../panes/command-sends.ts";
 import type { PendingIdentity } from "../panes/pending-input.ts";
 import recordedPastes from "../fixtures/claude-paste-rows.json";
 import lowPanes from "../fixtures/claude-low-pane.json";
@@ -296,6 +297,74 @@ describe.each(runtimes)("on %s", (name, serve) => {
     expect(writes).toEqual(["paste", "Enter"]);
   });
 
+  describe("to a working Claude right after another message", () => {
+    const FIRST = "Run the tests again";
+    const LEFT = drawn(`❯ ${FIRST}`, `❯ ${FIRST}`, COLOURED);
+    beforeEach(() => { status = "working"; });
+    afterEach(() => { chatSent.delete(PANE); });
+
+    it.each([["as it was typed", FIRST, LEFT], ["folded", LONG, FOLDED]])("waits until Claude took the first out of its box, %s", async (_how, first, left) => {
+      noteSubmitted(PANE, first);
+      const box = lasting(200, left, BARE);
+      shown = () => writes.length > 0 ? PASTED : box();
+      expect(await send()).toBe("sent");
+      expect(writes).toEqual(["paste", "Enter"]);
+    });
+
+    // Claude's own grey words under a message it holds for its next turn
+    it("looks again when the first left between the two reads", async () => {
+      noteSubmitted(PANE, FIRST);
+      const queued = drawn("❯ Press up to edit queued messages", "❯ \u001b[2mPress up to edit queued messages\u001b[0m");
+      const box = lasting(75, { plain: queued.plain, ansi: LEFT.ansi }, queued);
+      shown = () => writes.length > 0 ? PASTED : box();
+      expect(await send()).toBe("sent");
+      expect(writes).toEqual(["paste", "Enter"]);
+    });
+
+    it("refuses when the first stays in the box", async () => {
+      using _clock = hurried();
+      noteSubmitted(PANE, FIRST);
+      shown = () => LEFT;
+      const since = performance.now();
+      expect(await send()).toBe("input_draft");
+      expect(performance.now() - since).toBeGreaterThan(900);
+      expect(writes).toEqual([]);
+    });
+
+    it.each([
+      ["somebody's draft", drawn("❯ my own words", "❯ my own words", COLOURED)],
+      ["the first with more typed behind it", drawn(`❯ ${FIRST}, please`, `❯ ${FIRST}, please`, COLOURED)],
+      ["somebody's folded paste", FOLDED],
+    ])("refuses %s at once", async (_what, box) => {
+      using _clock = hurried();
+      noteSubmitted(PANE, FIRST);
+      shown = () => box;
+      const since = performance.now();
+      expect(await send()).toBe("input_draft");
+      expect(performance.now() - since).toBeLessThan(900);
+      expect(writes).toEqual([]);
+    });
+
+    it("refuses at once what somebody types while it waits", async () => {
+      noteSubmitted(PANE, FIRST);
+      const box = lasting(100, LEFT, drawn("❯ my own words", "❯ my own words", COLOURED));
+      shown = box;
+      expect(await send()).toBe("input_draft");
+      expect(writes).toEqual([]);
+    });
+
+    it("stops waiting once the sender may no longer send", async () => {
+      noteSubmitted(PANE, FIRST);
+      shown = () => LEFT;
+      let coloured = 0;
+      onCall = (method, params) => { if (method === "pane.read" && params["format"] === "ansi") coloured++; };
+      const authorize = () => { if (coloured > 1) throw new HerdrError("unauthorized", "signed out"); };
+      expect(await send(TEXT, { authorize })).toBe("unauthorized");
+      expect(coloured).toBeLessThan(5);
+      expect(writes).toEqual([]);
+    });
+  });
+
   // v0.5.19 pressed Enter over the empty box at once, and Claude took both in order
   it.each<[string, Screen, () => Promise<string>]>([
     ["at once, over an empty box", BARE, () => send()], ["at once, over Claude's own tip", EMPTY, () => send()], ["queued, over an empty box", BARE, () => queue()],
@@ -361,6 +430,16 @@ describe.each(runtimes)("on %s", (name, serve) => {
     const result = frames.find((frame) => frame.type === "submit-result");
     return result?.ok ? "sent" : String(result?.code);
   };
+
+  it.each<[string, (text: string) => Promise<string>]>([["at once", (text) => send(text)], ["queued", (text) => queue(text)]])("types a message that starts with ! as words, not as Claude's shell mode: %s", async (_how, go) => {
+    let typed: unknown;
+    onCall = (method, params) => { if (method === "pane.send_text") typed = params["text"]; };
+    // Claude's box after the paste: shell mode where the paste starts with `!`
+    shown = () => writes.length === 0 ? EMPTY : String(typed).includes("~!") ? drawn("! important") : drawn("❯  !important", "❯  !important", COLOURED);
+    expect(await go("!important")).toBe("sent");
+    expect(typed).toBe("\u001b[200~ !important\u001b[201~");
+    expect(writes).toEqual(["paste", "Enter"]);
+  });
 
   // `claude --ax-screen-reader` draws no box: these are its screens in 2.1.354, on both runtimes
   describe("with a Claude that draws for a screen reader", () => {

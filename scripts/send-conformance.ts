@@ -1,6 +1,6 @@
 /**
  * Send conformance: Chat sends generated messages to the real Claude Code, Codex, Pi and OpenCode CLIs in the isolated
- * test herdr session, through the message box of the new screens (next/client) and the PC's real send path (/v1), at
+ * test herdr session, through the message box of the new screens (apps/web/client) and the PC's real send path (/v1), at
  * desktop and phone widths and into a 40-column pane. Every send must end in one of two outcomes:
  *
  * - sent: the agent's own transcript records the text once, as it records the same text pasted into its terminal
@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
 import { agentPrompt, layoutSetSplitRatio, paneRead, paneSendKeys, paneSendText, paneSplit, sessionSnapshot, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
-import { ensureNewClient } from "./built-client.ts";
+import { ensureBuiltClient } from "./built-client.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { isAgentAtRest, isAgentBusy } from "../packages/protocol/agent-status.ts";
 import { AGENT_KINDS, agentProfile, type AgentKind, type AgentProfile } from "./send-conformance/agents.ts";
@@ -310,7 +310,7 @@ async function runCase(page: Page, agent: AgentPane, width: Width, item: SendCas
   const screenBefore = await agent.plain();
   const noteBefore = await composer.note();
 
-  // For a second after a question came, or a turn ended, a press is taken for one that was meant for what stood there before (TWICE_MS in next/client/composer.tsx)
+  // For a second after a question came, or a turn ended, a press is taken for one that was meant for what stood there before (TWICE_MS in apps/web/client/composer.tsx)
   while ((item.state === "approval" || item.state === "after-reply") && Date.now() - shown < 1_100) await sleep(50);
   await composer.send.click();
   const settled = async (): Promise<boolean> => hostAnswers.length > 0 || (await composer.note()) !== noteBefore;
@@ -356,7 +356,7 @@ async function runCase(page: Page, agent: AgentPane, width: Width, item: SendCas
     if (recorded.length > 1) problems.push(`recorded ${recorded.length} times`);
     if (hostAnswers.at(-1) !== "delivered") problems.push(`it was sent, and the PC said ${hostAnswers.at(-1) ?? "nothing"}`);
     // Whitespace that ends a message says nothing: Ovis drops it and adds a space that closes an agent's @ popup
-    // (next/server/talk.ts), and Claude, Codex and Pi drop it from a paste themselves.
+    // (packages/api/talk.ts), and Claude, Codex and Pi drop it from a paste themselves.
     const said = item.pasted === "file" ? fileText(recorded[0]!) : item.state === "unseen-space" ? recorded[0]!.replace(/^[ \u00a0]/u, "") : recorded[0]!;
     if (said.trimEnd() !== expected.trimEnd()) problems.push(`recorded ${JSON.stringify(recorded[0])}, where a paste records ${JSON.stringify(expected)}`);
     if (boxAfter !== "") problems.push(`the box still holds ${JSON.stringify(boxAfter)}`);
@@ -393,7 +393,7 @@ const results: CaseResult[] = [];
 const versions: Record<string, string> = {};
 let outDir = "";
 
-await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", ensureClient: () => ensureNewClient("send-conformance"), args: ["--no-sandbox", "--accept-lang=en-US"] }, async (live) => {
+await withLiveBrowser({ tempPrefix: "ovis-send-conformance-", ensureClient: () => ensureBuiltClient("send-conformance"), args: ["--no-sandbox", "--accept-lang=en-US"] }, async (live) => {
   const { root } = live;
   origin = live.origin;
   // never the run's own temporary folder, which the harness deletes before the path is printed

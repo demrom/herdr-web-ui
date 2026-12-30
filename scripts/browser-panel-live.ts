@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import type { BrowserInput, BrowserWord } from "../next/protocol/v1.ts";
+import type { BrowserInput, BrowserWord } from "../packages/wire/v1.ts";
 import { createOvisClient } from "../packages/sdk/index.ts";
 import { appContext } from "./app-context.ts";
 import { withLiveStack } from "./bench/live-stack.ts";
@@ -168,21 +168,34 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
   const pane = await paneOf("apply"), other = await paneOf("other"), screenOf = (pane: string): string => `${hub.origin}/pane/${encodeURIComponent(pane)}/web/-`;
   const sdk = createOvisClient({ url: hub.origin });
   let driver!: Awaited<ReturnType<typeof sdk.browser.control>>["driver"], id = "", asked = 0;
-  /** What the last picture is of that they have before them: the `document` that the PC had named as it sent that. */
-  let seen: string | undefined;
+  /**
+   * What the last picture is of that they have before them: the `document` that the PC had named as it sent that. And `there`: what a
+   * picture is of that shows the page which the PC has by now, once there is one; null without a page.
+   */
+  let seen: string | undefined, there: string | null | undefined;
   page.on("websocket", (socket) => {
     if (!socket.url().includes("/browser?")) return;
     let named: string | undefined;
+    there = null;
     const pictures: (string | undefined)[] = [], read = <Word>(payload: string | Buffer): Word => JSON.parse(String(payload)) as Word;
     socket.on("framereceived", ({ payload }) => {
       if (typeof payload !== "string") return void pictures.push(named);
       const word = read<BrowserWord>(payload);
-      if (word.type === "page") named = word.page?.document;
+      if (word.type !== "page") return;
+      named = word.page?.document;
+      there = word.page && (word.page.pictured === undefined ? named : undefined);
     });
     socket.on("framesent", ({ payload }) => { const word = read<BrowserInput>(payload); if (word.type === "seen") seen = pictures[word.frames - 1]; });
   });
   /** By that another page comes, and they see it: what somebody presses on the picture of the one before does nothing. */
-  const comes = async (by: () => Promise<unknown>): Promise<void> => { const before = seen; await by(); await until("a picture of the next page", async () => !!seen && seen !== before && await sharp(page)); };
+  const comes = async (by: () => Promise<unknown>): Promise<void> => {
+    const sees = async (): Promise<boolean> => !!seen && seen === there && await sharp(page);
+    // the one that is there may have come only now: its picture is not the next one's
+    if (there !== null) await until("a picture of the page", sees);
+    const before = seen;
+    await by();
+    await until("a picture of the next page", async () => seen !== before && await sees());
+  };
 
   await check("the page an agent works in shows beside its pane, as sharp as the screen, with who has it", async () => {
     // a program in the pane says of itself that it is an agent, and at work until a key ends its turn
@@ -251,12 +264,15 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.keyboard.press("Control+x");
     await until("it is cut", async () => last("value")?.text === "" && await page.evaluate(() => navigator.clipboard.readText()) === "첫 줄\n둘째 줄");
   });
+  /** They have the mouse there, and see by its shape that the page has it there too. */
+  const points = async (x: number, y: number, is: "pointer" | "text" | "default"): Promise<void> => {
+    await page.mouse.move(...await on(page, x, y));
+    await until(is, async () => await picture(page).evaluate((canvas) => getComputedStyle(canvas).cursor) === is);
+  };
   await check("the mouse has the shape of what is under it", async () => {
-    const shape = (): Promise<string> => picture(page).evaluate((canvas) => getComputedStyle(canvas).cursor);
-    for (const [x, y, is] of [[30, 280, "pointer"], [100, 60, "text"], [500, 500, "default"]] as const) {
-      await page.mouse.move(...await on(page, x, y));
-      await until(is, async () => await shape() === is);
-    }
+    await points(30, 280, "pointer");
+    await points(100, 60, "text");
+    await points(500, 500, "default");
   });
   const echo: number[] = [];
   await check("a key shows in the picture at once", async () => {
@@ -359,7 +375,8 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     // it leads back to the shop, which is told, and is gone by itself
     await page.getByRole("heading", { name: "Shop" }).waitFor();
     await until("the shop knows who they are", () => sites.signed.length === 1);
-    assert.deepEqual([sites.signed[0], await windows()], [{ name: "Kim", told: sites.shop }, 0]);
+    assert.deepEqual(sites.signed[0], { name: "Kim", told: sites.shop });
+    await until("its window is gone", async () => await windows() === 0);
     await until("a picture of the page", () => sharp(page));
     await saveEvidence(page, evidence, "live-signed-in.png");
     await button(page, "다 했어요").click();
@@ -572,19 +589,33 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.mouse.click(...await on(page, 320, 380));
     await field.waitFor();
     assert.deepEqual(await field.evaluate((one) => { const { type, value, min } = one as unknown as Record<"type" | "value" | "min", string>; return [type, value, min]; }), ["date", "2026-12-27", "2026-12-01"]);
+    // by the days of the open calendar, which has the keyboard: it takes nothing over that is written into the field meanwhile, and closes as a picture is taken
+    for (let day = 27; day < 31; day++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await says("where 인천", "where 부산", "day 2026-12-31");
     await saveEvidence(page, evidence, "live-date.png");
-    await field.fill("2026-12-31");
     await page.keyboard.press("Enter");
     await field.waitFor({ state: "detached" });
     await page.mouse.click(...await on(page, 100, 430));
     await field.fill("#2f6f4e");
-    await page.mouse.click(...await on(page, 100, 90));
+    // the first one closes the palette of this browser
+    await until("the field is closed", async () => { await page.keyboard.press("Escape"); return await field.count() === 0; });
+    // the page hears the next key, and no palette that is open still where nobody sees it
+    await page.keyboard.press("F2");
+    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "F2");
+    await page.keyboard.press("Space");
+    await field.waitFor();
+    await page.mouse.click(...await on(page, 50, 36));
     await field.waitFor({ state: "detached" });
-    await page.mouse.click(...await on(page, 100, 480));
+    // they are not as quick as this script: some milliseconds after a press beside it, Chrome now and then gives one in a frame of another site to the page around that
+    await points(50, 36, "text");
+    await points(100, 480, "default");
+    await page.mouse.down();
+    await page.mouse.up();
     await list.waitFor();
     await under(500);
     await option("오후").click();
-    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "beside 오후");
+    await says("where 인천", "where 부산", "day 2026-12-31", "tint #2f6f4e", "F2", "beside 오후");
     await until("it shows them", () => sharp(page));
     await saveEvidence(page, evidence, "live-chosen.png");
     await button(page, "돌려주기").click();
@@ -676,6 +707,27 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await comes(() => driver.navigate(at("/")));
     await until("nothing waits there any more", async () => await page.locator(".agents h3", { hasText: /^응답 필요/ }).count() === 0);
   });
+  await check("an agent gives a form the files that it asks for, in a frame of another site too, and none that Ovis keeps to itself", async () => {
+    const before = form.said.length, says = async (...all: string[]): Promise<void> => { await until(all.join(), () => form.said.length >= before + all.length).catch(() => undefined); assert.deepEqual(form.said.slice(before), all); };
+    const cv = join(hub.home, "서류", "이력서.pdf"), secret = join(hub.home, "서류", ".env");
+    await Bun.write(cv, "on the PC");
+    await Bun.write(secret, "KEY=1");
+    await comes(() => driver.navigate(form.url));
+    const asks = async (): Promise<string> => { const pressed = await driver.click("#cv"); assert.ok(pressed.kind === "done" && pressed.file, JSON.stringify(pressed)); return pressed.file.id; };
+    const id = await asks();
+    await assert.rejects(driver.giveFiles(id, [secret]), /gives no page keys/);
+    const given = await driver.giveFiles(id, [cv]);
+    assert.ok(given.kind === "done" && !given.file, JSON.stringify(given));
+    await says("cv 이력서.pdf says on the PC");
+    await assert.rejects(driver.giveFiles(id, [cv]), /asks for that file any more/);
+    await driver.screenshot();
+    const framed = await driver.click({ x: 60, y: 530 });
+    assert.ok(framed.kind === "done" && framed.file, JSON.stringify(framed));
+    assert.match(framed.file.from, /^localhost/);
+    await driver.giveFiles(framed.file.id, [cv]);
+    await says("cv 이력서.pdf says on the PC", "beside 이력서.pdf says on the PC");
+    await comes(() => driver.navigate(at("/")));
+  });
   await check("a file on its way gets to the field that they chose it for, though a window comes in front meanwhile and asks something", async () => {
     const card = page.getByRole("dialog", { name: new URL(form.url).host }), before = form.said.length, held = Promise.withResolvers<void>(), pieces = "**/browser/pieces?*";
     await comes(() => driver.navigate(`${form.url}#hurries`));
@@ -722,7 +774,7 @@ const report = await withBrowser(undefined, (browser) => withLiveStack("panel", 
     await page.mouse.click(...await on(page, 60, 625));
     await saved("영수증 12_27 (1).pdf");
     await saveEvidence(page, evidence, "live-saved.png");
-    assert.equal(await windows(), 0);
+    await until("its window is gone", async () => await windows() === 0);
     await read.click();
     await page.getByText(/저장했어요$/).waitFor({ state: "detached" });
     await address.fill(`${form.url}receipt`);

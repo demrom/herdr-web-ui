@@ -43,15 +43,9 @@ Neither command updates itself; only `bun run start` and an installed Ovis run t
 
 ## Branches and pull requests
 
-- Fork, branch from `main` (`feat/…`, `fix/…`, `chore/…`, `docs/…`) and open the PR against `main`.
-  There is no `develop` branch; releases are `vX.Y.Z` tags on `main`.
-- One change per PR, from `main`. Changes that cannot stand apart, because one needs another's
-  code, may share a PR as separate commits in dependency order.
-- PRs are squash merged, so the title becomes the commit: `type(scope): summary`, for example
-  `fix(chat): keep the finished turn finished after Send`.
-- `main` merges through a merge queue, which runs the required checks again on top of `main` before
-  it merges, so a PR need not be up to date with `main`.
-- CI on a fork's PR waits until a maintainer approves the run. That approval is not a review.
+Open one focused PR against `main`. If changes depend on one another, order their commits accordingly.
+Use a [squash title](scripts/pr-title-check.mjs) such as `fix(chat): preserve the last turn after Send`.
+The merge queue retests against the latest main. A fork may need a maintainer to start CI.
 
 ## Checks
 
@@ -61,7 +55,6 @@ step of **Fast checks** alone:
 
 ```bash from-zero
 bun run generate:types --check
-bun run generate:themes --check
 bun run typecheck
 bun run lint
 bun run verify:tla --fast
@@ -73,21 +66,11 @@ bun run test:unit
 
 ```bash
 bun run test:integration
-bun run test:ui                 # then: herdr --session ovis-test server stop
-bun scripts/browser-checks.ts
-bun scripts/verify-ui.ts
+bash scripts/ci-browser.sh
 ```
 
-The browser lanes and `test:ui` run the earlier UI with `OVIS_NEW_FIRST=0`. Set it also when running
-one of those scripts directly against a full build. `scripts/new-screens-regression.ts` checks both
-that override and the installation default.
-
-In CI, a PR's own run leaves out the integration tests, and takes the UI suites and the browser scripts that
-relate to its change ([scripts/ci-browser-select.ts](scripts/ci-browser-select.ts)). The merge queue runs the
-integration tests and every script before it merges. A change to `next/` alone leaves both to the
-[daily run](.github/workflows/full-ci.yml) on `main`, and there and on its PR also the unit tests that read
-nothing of `next/` ([scripts/ci-next-tests.ts](scripts/ci-next-tests.ts)) and the jobs and models that cannot.
-To run them all on a branch first: `gh workflow run ci.yml --ref <branch>`.
+For the full CI run before merging, use `gh workflow run ci.yml --ref <branch>`.
+[CI](.github/workflows/ci.yml) selects the jobs for a PR and its merge queue entry.
 
 The **herdr-core live contract** job runs once against the hc Ovis ships. To run a live test
 locally, set `OVIS_TEST_HC_BIN` to that release's `herdr-core` executable. On a version bump,
@@ -107,40 +90,11 @@ Pi and OpenCode CLIs in the `ovis-test` session, against a local model stub, so 
 the top of [scripts/send-conformance.ts](scripts/send-conformance.ts). Native Windows pane-fit QA has its steps at the top of
 [scripts/windows-pane-fit-qa.ts](scripts/windows-pane-fit-qa.ts).
 
-## Terminology
-
-herdr, the browser and the agents use some of the same words. This index lists the five that matter
-for Ovis's code, with a link to the place that defines each one.
-
-| Term | What it is | Defined in |
-| --- | --- | --- |
-| **Pane** | A herdr terminal and the process in it. herdr owns its pty, scrollback and agent state; Ovis attaches to it, or mirrors it where there is no attach. | [How it works](docs/guide.md#how-it-works) |
-| **Tab** | A herdr tab: one or more panes split inside one workspace, as herdr's prefix+c makes. Not a browser tab. | [Quick start](docs/guide.md#quick-start), [Features](docs/guide.md#features) |
-| **Workspace** | A herdr workspace: a project's group of tabs and their panes, one sidebar row each. | [Quick start](docs/guide.md#quick-start) |
-| **PC** | This computer or another one, reached through the relay, at its address or through herdr-core. The sidebar groups PC → workspace → pane, and drafts, held messages, recent panes and notifications name the PC together with the pane. | [Remote PCs](docs/guide.md#remote-pcs) |
-| **Agent session** | An agent's own conversation: its ID and history in that agent's store. A resumable session-history row can reopen it; not every row carries resume data. Not a pane, a workspace or a herdr session. | `SessionHistoryRow` in [packages/protocol/session-history.ts](packages/protocol/session-history.ts), [How it works](docs/guide.md#how-it-works) |
-
-A **browser tab** is the browser tab showing Ovis; it shows herdr tabs but is not one. A
-**herdr session** is a running herdr server, picked by its socket
-([`HERDR_SOCKET`](docs/guide.md#configuration)), whose workspaces Ovis shows; it is not an agent
-session. The code and the docs call both a herdr session (the server's herdr instance) and an
-agent session (a coding agent's conversation history) a session, so say which one you mean when
-the context does not make it clear. The dialog that makes a workspace is
-**New workspace**.
-
 ## What a change needs
 
-- **HTTP or WebSocket contract:** change both sides through `packages/protocol/protocol.ts` and cover it with a
-  contract test (`apps/host/api.contract.test.ts` for endpoints). A test that needs a live herdr is named
-  `*.contract.test.ts`.
-- **Stored formats:** a change to the structure of a stored browser record or state-directory
-  file follows the [stored-format rules](docs/development.md#stored-format-changes).
-- **A built-in theme herdr ships:** start from `bun scripts/herdr-theme-proposal.ts`, write its block in
-  `apps/web/src/styles.css` by hand, record each role that differs from herdr's mapping in
-  `scripts/herdr-theme-overrides.ts`, then run `bun run generate:themes`. A theme can also be a
-  [theme file](docs/themes.md) its users import.
-- **Changelog:** a change users notice gets a small file in [changelog.d/](changelog.d/README.md)
-  with its `### Added`, `### Changed` or `### Fixed` lines; do not edit CHANGELOG.md, and do not
-  bump versions. The link to your PR and your name are added at release, so you can leave them out.
-
-Releasing is in [development](docs/development.md#releasing).
+- Cover HTTP and WebSocket changes on both sides of the [protocol](packages/protocol/protocol.ts).
+  Use [contract tests](apps/host/api.contract.test.ts) for live endpoints.
+- Plan [stored-format changes](docs/development.md#stored-format-changes) so a rollback works.
+- Check [theme contrast](apps/web/client/themes.test.ts) before adding a built-in palette.
+- For a change users will notice, add a [changelog fragment](changelog.d/README.md). Leave
+  version bumps and changelog assembly for [release](docs/development.md#releasing).

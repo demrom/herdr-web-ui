@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { bindScope, cameThroughProxy, decideAccess, forwardingHeaders, isLoopbackAddress, isLoopbackBind, isLoopbackHost, lanExposed, observedIngress, type AccessInput } from "./access.ts";
+import { bindScope, cameThroughProxy, comesFromNear, decideAccess, forwardingHeaders, isLoopbackAddress, isLoopbackBind, isLoopbackHost, lanExposed, observedIngress, type AccessInput } from "./access.ts";
 
 const device = { id: "d1", label: "Phone", role: "drive" as const };
 const base: AccessInput = { loopback: true, forwarded: false, funnel: false, tailscaleLogin: null, forwardedFor: "100.64.0.9", host: null, tokenMatched: false, device: null, owner: null, tagged: false, soleLogin: null, dnsName: null, tailnetIp: null, serveOnly: false, tokenConfigured: false, gated: false };
@@ -171,6 +171,24 @@ describe("decideAccess", () => {
     expect(proxy({ host: "public.example@localhost:7317" })).toBe(true);
     expect(proxy({ host: "app.example.test" })).toBe(true);
     for (const name of ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded", "via"]) expect(proxy({ host: "127.0.0.1:7317", [name]: "x" })).toBe(true);
+  });
+
+  it("knows whether somebody comes from a network of the person's own, by each address on the way", () => {
+    const comes = (peer: string | null, headers: Record<string, string> = {}) => comesFromNear(peer, new Headers(headers)), local = "127.0.0.1";
+    for (const peer of [local, "::1", "::ffff:192.168.0.10", "10.1.2.3", "172.31.0.1", "169.254.1.1", "100.100.1.2", "fd7a:115c:a1e0::1", "fd00::1", "fe80::1%en0", "::ffff:7f00:1", "::FFFF:6464:102"]) expect([peer, comes(peer), comes(local, { "x-forwarded-for": peer })]).toEqual([peer, true, true]);
+    for (const peer of ["203.0.113.9", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:203.0.113.9", "::ffff:cb00:7109", "2002:7f00:1::1", "", "unknown", "fd00::1]:443"]) expect([peer, comes(peer), comes(local, { "x-forwarded-for": peer })]).toEqual([peer, false, false]);
+    expect(comes(null)).toBe(false);
+    // as Tailscale's own proxy has it, and one of a network at home that has it from the internet
+    expect(comes(local, { "x-forwarded-for": "100.100.1.2", "x-forwarded-proto": "https", "tailscale-user-login": "me@example.com" })).toBe(true);
+    for (const headers of [{ "x-forwarded-for": "203.0.113.9, 192.168.0.2" }, { "x-forwarded-for": "192.168.0.9, 203.0.113.9" }, { "x-forwarded-for": "192.168.0.9", "x-real-ip": "203.0.113.9" }, { via: "1.1 somebody" }, { forwarded: "for=192.168.0.9" }, { forwarded: "for=203.0.113.9", "x-forwarded-for": "192.168.0.9" }]) expect([headers, comes("192.168.0.2", headers as Record<string, string>)]).toEqual([headers, false]);
+  });
+
+  it("reads each header by which a proxy says whom it serves, and takes one that says only that it is a proxy for nobody near", () => {
+    const comes = (headers: Record<string, string>) => comesFromNear("127.0.0.1", new Headers(headers));
+    for (const name of ["x-forwarded-for", "x-real-ip", "x-original-forwarded-for", "cf-connecting-ip", "true-client-ip", "x-client-ip", "fly-client-ip", "x-envoy-external-address"]) {
+      expect([name, comes({ [name]: "203.0.113.9" }), comes({ "x-forwarded-for": "192.168.0.9", [name]: "203.0.113.9" }), comes({ [name]: "192.168.0.9" })]).toEqual([name, false, false, true]);
+    }
+    for (const name of ["x-forwarded-port", "x-forwarded-server", "x-forwarded-scheme", "cdn-loop"]) expect([name, comes({ [name]: "443" }), comes({ [name]: "443", "x-forwarded-for": "192.168.0.9" })]).toEqual([name, false, true]);
   });
 
   it("knows loopback addresses in every spelling", () => {

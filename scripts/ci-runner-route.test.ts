@@ -11,6 +11,9 @@ const heartbeat = fileURLToPath(new URL("./self-hosted-runner/heartbeat.sh", imp
 const repo = "ovis-sh/ovis";
 const github = "ubuntu-24.04";
 const ours = ["self-hosted", "ovis-linux"];
+const oursBrowser = ["self-hosted", "self-hosted-ovis-dedicated"];
+/** What the route prints: the browser job follows the others to GitHub, and to our permanent runners. */
+const printed = (labels: unknown): string => `linux=${JSON.stringify(labels)}\nlinux_browser=${JSON.stringify(labels === github ? github : oursBrowser)}\n`;
 
 const created: string[] = [];
 const tempDir = (): string => {
@@ -61,7 +64,9 @@ function actions(runs: Record<number, Job[]>, lists: List[] = ["in_progress"], u
   return dir;
 }
 
-const pull = { EVENT_NAME: "pull_request", HEAD_REPO: repo, HOSTED_LIMIT: "48", GITHUB_RUN_ID: "500" };
+/** The jobs of one run, and a limit that two runs fit under with two jobs to spare. */
+const RUN = Number(/^run_jobs=(\d+)$/m.exec(readFileSync(script, "utf8"))![1]), SPARE = 2;
+const pull = { EVENT_NAME: "pull_request", HEAD_REPO: repo, HOSTED_LIMIT: String(2 * RUN + SPARE), GITHUB_RUN_ID: "500" };
 /** What heartbeat.sh wrote when it saw one of our runners online that long ago. */
 const seen = (secondsAgo: number): string => String(Math.floor(Date.now() / 1000) - secondsAgo);
 function route(env: Record<string, string>, path = script) {
@@ -73,21 +78,22 @@ function route(env: Record<string, string>, path = script) {
 function linux(env: Record<string, string>): unknown {
   const { status, stdout, stderr } = route(env);
   expect(status, stderr).toBe(0);
-  expect(stdout).toMatch(/^linux=.+\n$/);
-  return JSON.parse(stdout.slice("linux=".length));
+  const labels: unknown = JSON.parse(/^linux=(.+)$/m.exec(stdout)![1]!);
+  expect(stdout).toBe(printed(labels === github ? github : ours));
+  return labels;
 }
 
 describe.skipIf(process.platform === "win32")("CI runner route", () => {
   it("takes GitHub's machines while this run's jobs fit under the limit, and ours over it", () => {
     for (const event of [pull, { ...pull, EVENT_NAME: "push", HEAD_REPO: "" }]) {
       expect(linux({ ...event, FAKE_GH: actions({}) })).toBe(github);
-      expect(linux({ ...event, FAKE_GH: actions({ 1: running(20), 2: waiting(5) }) })).toBe(github);
-      expect(linux({ ...event, FAKE_GH: actions({ 1: running(20), 2: waiting(6) }) })).toEqual(ours);
+      expect(linux({ ...event, FAKE_GH: actions({ 1: running(RUN + SPARE - 5), 2: waiting(5) }) })).toBe(github);
+      expect(linux({ ...event, FAKE_GH: actions({ 1: running(RUN + SPARE - 5), 2: waiting(6) }) })).toEqual(ours);
     }
   });
 
   it("counts GitHub's Windows and macOS machines, and no job that holds none of them", () => {
-    const held = [...running(21), ...running(2, ["windows-latest"]), ...waiting(3, ["macos-15"])];
+    const held = [...running(RUN + SPARE - 4), ...running(2, ["windows-latest"]), ...waiting(3, ["macos-15"])];
     const free = [...running(12, ours), ...waiting(3, ours), ...running(4, [github], 7 * 3600), ...waiting(4, [github], 90_000), ...jobs(4, "completed"), ...jobs(4, "waiting"), ...running(4, [])];
     expect(linux({ ...pull, FAKE_GH: actions({ 1: [...held, ...free] }) })).toEqual(ours);
     expect(linux({ ...pull, FAKE_GH: actions({ 1: [...held.slice(1), ...free] }) })).toBe(github);
@@ -97,7 +103,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
   });
 
   it("counts a hosted job until GitHub's own six hours, in a run last updated before it began to wait", () => {
-    const full = (minutes: number, updatedAgo = 30) => actions({ 1: [...running(25), ...running(1, ["macos-15"], minutes * 60)] }, ["in_progress"], updatedAgo);
+    const full = (minutes: number, updatedAgo = 30) => actions({ 1: [...running(RUN + SPARE), ...running(1, ["macos-15"], minutes * 60)] }, ["in_progress"], updatedAgo);
     expect(linux({ ...pull, FAKE_GH: full(75) })).toEqual(ours);
     expect(linux({ ...pull, FAKE_GH: full(355) })).toEqual(ours);
     expect(linux({ ...pull, FAKE_GH: full(7 * 60) })).toBe(github);
@@ -135,14 +141,15 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
 
   it("stays at GitHub over the limit once eight jobs wait for our runners too", () => {
     expect(linux({ ...pull, FAKE_GH: actions({ 1: running(50), 2: waiting(8, ["ovis-linux", "self-hosted"]) }) })).toBe(github);
+    expect(linux({ ...pull, FAKE_GH: actions({ 1: running(50), 2: [...waiting(6, ours), ...waiting(2, oursBrowser)] }) })).toBe(github);
     expect(linux({ ...pull, FAKE_GH: actions({ 1: running(50), 2: [...waiting(7, ours), ...waiting(9, ["self-hosted", "another-label"])] }) })).toEqual(ours);
   });
 
   it("reads a run once however many of GitHub's lists name it, and one that only the newest runs show", () => {
-    const FAKE_GH = actions({ 1: running(25) }, ["in_progress", "queued", "newest"]);
+    const FAKE_GH = actions({ 1: running(RUN + SPARE) }, ["in_progress", "queued", "newest"]);
     expect(linux({ ...pull, FAKE_GH })).toBe(github);
     expect(jobReads(FAKE_GH)).toHaveLength(1);
-    expect(linux({ ...pull, FAKE_GH: actions({ 1: running(26) }, ["newest"]) })).toEqual(ours);
+    expect(linux({ ...pull, FAKE_GH: actions({ 1: running(RUN + SPARE + 1) }, ["newest"]) })).toEqual(ours);
   });
 
   it("obeys CI_HOSTED_LIMIT: 0 is always ours and 999 always GitHub, and refuses anything but a number", () => {
@@ -201,8 +208,11 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       return [status === 0, existsSync(join(dir, "set")) ? readFileSync(join(dir, "set"), "utf8") : null];
     };
     const other = { status: "online", labels: ["self-hosted", "another-label"] };
-    expect(beat([other, { status: "online", labels: ours }])).toEqual([true, expect.stringMatching(/^variable set CI_RUNNERS_SEEN --repo ovis-sh\/ovis --body \d{10}\n$/)]);
-    expect(beat([other, { status: "offline", labels: ours }])).toEqual([true, null]);
+    const both = [...ours, "self-hosted-ovis-dedicated"];
+    expect(beat([other, { status: "online", labels: both }])).toEqual([true, expect.stringMatching(/^variable set CI_RUNNERS_SEEN --repo ovis-sh\/ovis --body \d{10}\n$/)]);
+    expect(beat([other, { status: "offline", labels: both }])).toEqual([true, null]);
+    // a spot host alone would leave the browser job waiting
+    expect(beat([{ status: "online", labels: ours }])).toEqual([true, null]);
     expect(beat([])).toEqual([true, null]);
     expect(beat(null)).toEqual([false, null]);
   });
@@ -217,7 +227,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
         const unread = actions({ 1: running(1), 2: running(1) });
         writeFileSync(join(unread, `${how}-${f}`), "");
         const result = route({ ...pull, FAKE_GH: unread });
-        expect([how, f, result.status, result.stdout]).toEqual([how, f, 0, `linux=${JSON.stringify(ours)}\n`]);
+        expect([how, f, result.status, result.stdout]).toEqual([how, f, 0, printed(ours)]);
         expect(result.stderr).toContain("::warning::how many hosted jobs run is unknown");
         if (how === "down") expect(slept(unread)).toBe("2\n4\n");
       }
@@ -243,7 +253,7 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
       const result = route({ ...pull, FAKE_GH }, short);
       // one stalled read alone ends after 15 s
       expect(performance.now() - began).toBeLessThan(10_000);
-      expect([result.status, result.stdout]).toEqual([0, `linux=${JSON.stringify(ours)}\n`]);
+      expect([result.status, result.stdout]).toEqual([0, printed(ours)]);
       expect(result.stderr).toContain("::warning::how many hosted jobs run is unknown");
       const alive = () => statSync(join(FAKE_GH, "alive")).size;
       const answered = alive();
@@ -269,7 +279,6 @@ describe.skipIf(process.platform === "win32")("CI runner route", () => {
     const ci = Bun.YAML.parse(readFileSync(fileURLToPath(new URL("../.github/workflows/ci.yml", import.meta.url)), "utf8")) as { jobs: Record<string, CiJob> };
     const count = Object.entries(ci.jobs).filter(([id]) => !["changes", "integration-browser", "verdict"].includes(id))
       .reduce((sum, [, job]) => {
-        // the browser scripts' parts as a run that takes every script has them: one that takes fewer leaves room it was counted for
         const parts = evaluateValue(job.strategy?.matrix?.shard, { needs: { changes: { outputs: {} } } });
         return sum + (Array.isArray(parts) ? parts.length : 1);
       }, 0);

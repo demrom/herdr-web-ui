@@ -149,8 +149,6 @@ export type SessionSnapshot = Omit<HerdrSnapshot, "panes" | "workspaces"> & {
    */
   order_epoch?: string;
   read_seq?: number;
-  /** The panes that run a project's Collie (apps/host/core/collies.ts), one of each project. Absent from a server that cannot call one. */
-  collies?: string[];
 };
 export type { WorkspaceMoved } from "./workspace-lifecycle.ts";
 
@@ -354,11 +352,6 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         same pages; a few pages per answer, `cursor` goes on as `before` with the answer's
  *         history_id. 409 history_changed, 503 conversation_read_pending as above; a pane with no
  *         readable store answers no matches, one that loses it after a page was read 409 history_changed.)
- *  GET    /api/pane/summary?pane_id=&pane_id=... -> PaneSummaries (each pane's last words for a
- *         list row, read pane after pane within PANE_SUMMARY_DEADLINE_MS: a pane not read by then
- *         is left out, one not reached is also listed in skipped, and one with nothing said
- *         or no readable conversation is null. 400
- *         missing_pane_id, 400 too_many_panes past PANE_SUMMARY_MAX_IDS distinct ids)
  *  POST   /api/pane/close { pane_id }         -> { ok: true } (pane.close RPC; the collector's
  *         session-changed broadcast removes it from every client's sidebar)
  *  POST   /api/pane/rename { pane_id, label } -> { ok: true } (pane.rename; empty label clears it)
@@ -465,21 +458,6 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *  GET    /api/workspace/diff/refs?pane_id=&directory= -> RepoDiffRefs (the local and remote
  *         branches of that repository, as full refnames with their commits, for choosing a base:
  *         at most `limits.max_refs`, sorted, a remote's symbolic HEAD left out; nothing is fetched)
- *  GET    /api/workspace/git/log?pane_id=&directory=&ref=&oid=&skip=&limit= -> RepoLog
- *         (packages/protocol/repo-log.ts: a page of the history of `ref`, HEAD when absent, newest first,
- *         `limit` 1..100 commits (50 by default) from `skip`; each commit carries the branches,
- *         remote branches and tags at it by full refname. Later pages pass the first page's `oid`,
- *         so commits made in between do not shift them; `next_skip` is null on the last page. An
- *         empty page before the first commit. Read like the diff routes, with their folder
- *         resolution, errors and refusals; 400 invalid_limit / invalid_skip)
- *  GET    /api/workspace/git/branches?pane_id=&directory= -> RepoBranches (the local branches,
- *         the current one first and then by last commit, each with its upstream, how far ahead
- *         and behind it is and whether the upstream is gone; at most `limits.max_branches`)
- *  GET    /api/workspace/git/show?pane_id=&directory=&rev= -> RepoCommitDetail (one commit's
- *         whole message, up to `limits.max_message_bytes`, and the `base` its changes are read
- *         against with the diff routes in the commit scope: its first parent, or the empty tree
- *         for a root commit). The three are reached on another PC under /api/machines/<id>/,
- *         as the diff routes are
  *  GET    /api/workspace/pr?pane_id=&directory=&pr_number=&pr_repo= -> PullRequestView
  *         (packages/protocol/pull-request.ts: the pull request of the branch checked out in the
  *         pane's folder or `directory`, or the specific PR selected by `pr_number` (positive
@@ -495,12 +473,12 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         (the last lines of that Actions job's log, timestamps and colour codes removed, asked of
  *         the pull request's host: github.com when absent; optional `pr_repo` scopes the repository
  *         for fork/explicit PRs; 400 invalid_job / invalid_host / invalid_pr_repo)
- *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo? } -> { ok: true }
- *         (`gh pr merge --<method> --match-head-commit <head_oid>`: only the head the view showed is
- *         merged, into the base it showed (read again first: 409 pull_request_changed), the branch
- *         is kept; optional `repo` targets the selected repository with `-R`; 400 invalid_body,
- *         409 merge_queue (a base merged through a merge queue, where gh would only queue it),
- *         409 merge_refused with GitHub's reason)
+ *  POST   /api/workspace/pr/merge { pane_id?, directory?, number, head_oid, base_ref, method, repo?, retry? } -> PullRequestMergeResult
+ *         (managed repositories use the configured coordinator only. Other repositories use
+ *         a head-pinned `gh pr merge`; 400 invalid_body, 409 pull_request_changed or
+ *         merge_refused)
+ *  GET    /api/workspace/pr/merge?operation_id=&pane_id=&directory= -> PullRequestMergeResult
+ *         (recovers a coordinator operation after the caller exits; 400 invalid_operation)
  *  GET    /api/pane/prompt?pane_id=     -> PanePromptResponse
  *         (the agent's TUI question/approval menu currently on screen, parsed from the visible pane
  *         text; with no menu, the next prompt Claude Code suggests, grey in its empty input box, and
@@ -511,11 +489,9 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *  POST   /api/workspace/create { cwd?, label?, agent?: { kind, name?, args? }, env? }
  *         -> WorkspaceCreated (workspace.create, then agent.start in the root pane when `agent` is given;
  *         omo and dsh-tui, which herdr cannot start, are typed into the root pane's shell)
- *  POST   /api/tab/create { workspace_id, cwd?, label?, agent?: { kind, name?, args? }, first_message?, first_message_connection?, env?, collie? }
+ *  POST   /api/tab/create { workspace_id, cwd?, label?, agent?: { kind, name?, args? }, first_message?, first_message_connection?, env? }
  *         -> TabCreated (tab.create in that workspace, then the same agent launch in the tab's root
  *         pane; without cwd herdr uses the workspace's folder, without label the tab's number)
- *         `collie: true` (with an agent) calls the project's Collie: SessionSnapshot.collies then names its pane;
- *         409 collie_exists while the project has one or gets one.
  *         Both creates refuse a `cwd` where no folder is with 400 invalid_cwd, and one that is there or may
  *         be, but cannot be reached, with 400 permission_denied (older servers: invalid_cwd for both).
  *         Both creates trim `label`; a blank one counts as not given, one over MAX_LABEL_CHARS
@@ -552,7 +528,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         (worktree.open: an existing checkout as a workspace; already_open names the one it has)
  *  POST   /api/worktree/remove { workspace_id, force?, expected_checkout?, expected_git_id? } -> WorktreeRemoved
  *         (worktree.remove: deletes the checkout and closes its workspace, keeps the branch; a dirty checkout is
- *         refused without force: dirty_worktree_requires_force; a herdr-core server refuses a checkout other
+ *         refused without force: dirty_worktree_requires_force; one that somebody in another workspace is in, also with
+ *         force: worktree_in_use, whose message names them; a herdr-core server refuses a checkout other
  *         than the confirmed path and git identity: worktree_target_changed; 400 invalid_expected_checkout,
  *         invalid_expected_git_id when they are not an absolute path and a non-empty string)
  *  POST   /api/auth        { token }     -> 204 + Set-Cookie ovis_token (401 invalid_token on mismatch)
@@ -567,7 +544,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Mach
  *         offer asked for with x-ovis-no-account-only, which is redeemed through the relay only). With
  *         `Accept: application/json` (a script, never the browser app): 200 DevicePairToken + the same
  *         Set-Cookie; the script then sends `Authorization: Device <token>` in place of the cookie,
- *         under the same role, last-seen and revocation
+ *         under the same role, last-seen and revocation. Such a script with X-Herdr-Machine: 1 that this PC lets in by
+ *         its own Tailscale login needs no code; any other caller without one gets 400 missing_code
  *  PATCH  /api/devices/:id  { label }    -> PairedDevice;  DELETE /api/devices/:id -> 204 (revoked at its next request)
  *  POST   /api/devices/revoke-all        -> DevicesRevokedAll + Set-Cookie clearing ovis_device and its old name
  *         (X-Herdr-Machine: 1 + same origin, a client that can drive: 403 invalid_origin / read_only;
@@ -789,7 +767,6 @@ export type { PlanStep, PanePlan } from "./plans.ts";
 
 export type { ConversationSearchMatch, ConversationSearchResponse } from "./conversation-search.ts";
 
-export type { PaneSummary, PaneSummaries } from "./pane-summary.ts";
 
 /** How far a pane's plan has got, for the sidebar: `current` names the step in progress. */
 export interface PlanSummary {
@@ -805,7 +782,6 @@ export type { DirectoryListing, CreateDirectoryRequest, DirectoryCreated } from 
 export type { FileKind, FileInfo, MarkdownDocument, PaneDocuments, ProjectFavicon } from "./files.ts";
 
 export type { RepoDiffScope, RepoBranchComparison, RepoDiffRefs, RepoDiffStatus, RepoDiffRepository, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch } from "./repo-diff.ts";
-export type { RepoPerson, RepoCommit, RepoLog, RepoBranch, RepoBranches, RepoCommitDetail } from "./repo-log.ts";
 
 export type { AgentKind } from "./agents.ts";
 

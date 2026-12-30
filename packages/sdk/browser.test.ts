@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createHostClient } from "@ovis/sdk/host";
-import { BROWSER_REFUSALS, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
+import { BROWSER_NAMES, BROWSER_REFUSALS, browserNotStarted, ELEMENT_REFUSALS, FILE_NOT_GIVEN, type BrowserPanel, type BrowserRefusal } from "../protocol/browser-panel.ts";
 import { KEY_HEADER, NO_REASON, type BrowserControl } from "../protocol/browser-control.ts";
 import { createNativeClient } from "./core.ts";
 import { createOvisClient } from "./index.ts";
@@ -112,6 +112,16 @@ describe("client.browser", () => {
     }
   });
 
+  it("names the browser that did not start, and none that a host adds or calls otherwise", async () => {
+    const named = Object.values(BROWSER_NAMES).map(browserNotStarted), other = browserNotStarted("a secret of the PC"), code = "browser_control_unavailable", general = BROWSER_REFUSALS[code].message;
+    const said = [...named, other, `${named[0]} a secret of the PC`, other.replace("the browser that OVIS_CHROME_PATH names", "a secret of the PC")];
+    const { sdk } = fixture(...said.map((message) => Response.json({ error: { code, message } }, { status: 501 })));
+    const heard: string[] = [];
+    for (const _ of said) heard.push(await sdk().control(PANEL.id, "w1:p1").then(() => "", (failure: OvisError) => toSafeErrorPayload(failure).message));
+    expect(heard).toEqual([...named, other, general, general]);
+    expect([named.map((one) => /open in (\w+), which did not start/.exec(one)?.[1]), other]).toEqual([["Edge", "Brave", "Chromium", "Chrome"], expect.not.stringContaining("secret")]);
+  });
+
   it("sends nothing for a call it can tell is wrong", async () => {
     const { calls, sdk } = fixture();
     const browser = sdk();
@@ -190,10 +200,40 @@ describe("client.browser control", () => {
       { path: `${at}/act`, method: "POST", body: { action: { kind: "type", text: "hi", selector: "#name", submit: true } }, key: "k-secret" },
       { path: `${at}/act`, method: "POST", body: { action: { kind: "scroll", dy: 200, dx: -10 } }, key: "k-secret" },
       { path: `${at}/act`, method: "POST", body: { action: { kind: "screenshot" } }, key: "k-secret" },
-      { path: `${at}?frame=0`, method: "GET", body: undefined, key: null },
+      { path: `${at}?frame=0`, method: "GET", body: undefined, key: "k-secret" },
       { path: at, method: "DELETE", body: undefined, key: "k-secret" },
     ]);
     expect(JSON.stringify(calls.map(({ path, body }) => ({ path, body })))).not.toContain("k-secret");
+  });
+
+  it("sends AX reads, hover and select with the last snapshot, or an explicit target on the surface", async () => {
+    const { calls, browser, transport } = wire(Response.json({ result: { kind: "read", page: { snapshot_id: "s1" } } }), ...Array.from({ length: 3 }, () => Response.json(DONE)));
+    const driver = browser.driver(PANEL.id, "k");
+    await driver.read({ accessibility: true });
+    await driver.hover({ ref: "@e1" });
+    await driver.select({ ref: "@e2" }, "");
+    await using client = createOvisClient({ transport });
+    const key = { panelId: PANEL.id, controlKey: "k" };
+    await invokeSurface(client, "browser.select", { ...key, selector: "#city", value: "busan" });
+    await expect(invokeSurface(client, "browser.hover", { ...key, selector: "#city", ref: "@e1" })).rejects.toMatchObject({ code: "invalid_arguments" });
+    await expect(invokeSurface(client, "browser.hover", { ...key, ref: "@e1" }, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.map(({ body }) => body)).toEqual([
+      { action: { kind: "read", accessibility: true } },
+      { action: { kind: "hover", ref: "@e1", snapshot_id: "s1" } },
+      { action: { kind: "select", ref: "@e2", snapshot_id: "s1", value: "" } },
+      { action: { kind: "select", selector: "#city", value: "busan" } },
+    ]);
+  });
+
+  it("sends a browser ref and its optional snapshot id as an action", async () => {
+    const { calls, browser } = wire(Response.json({ result: { kind: "done", url: "u", title: "t" } }), Response.json({ result: { kind: "done", url: "u", title: "t" } }), Response.json({ result: { kind: "done", url: "u", title: "t" } }));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    await driver.click({ ref: "@e1", snapshotId: "snap-1" });
+    await driver.type("hello", { ref: "@e1", snapshotId: "snap-1", submit: true });
+    expect(calls.map(({ body }) => body)).toEqual([
+      { action: { kind: "click", ref: "@e1", snapshot_id: "snap-1" } },
+      { action: { kind: "type", ref: "@e1", snapshot_id: "snap-1", text: "hello", submit: true } },
+    ]);
   });
 
   it("hands the page's DevTools Protocol on with the key in its header, and on the surface names the header beside controlKey", async () => {
@@ -213,7 +253,7 @@ describe("client.browser control", () => {
     const held = { ...CONTROL, holder: "person", url: "", title: "", last_action: { by: "agent", kind: "hand-over", reason: "Sign in, please", at: 2 } };
     const { calls, browser, transport } = wire(
       Response.json({ control: CONTROL, key: "k-secret", last_press: "agent" }), Response.json({ control: held }), Response.json({ seq: 7, control: held, frame: null }),
-      Response.json({ control: CONTROL, key: "k-2", last_press: "person" }), Response.json({ control: CONTROL, key: "k-3", last_press: "agent" }), Response.json({ control: held }), Response.json({ seq: 9, control: CONTROL, frame: null }),
+      Response.json({ control: CONTROL, key: "k-2", last_press: "person" }), Response.json({ control: CONTROL, key: "k-3", last_press: "agent" }), Response.json({ control: held }), Response.json({ seq: 9, control: CONTROL, frame: null }), Response.json({ seq: 9, control: CONTROL, frame: null }),
     );
     const { driver, lastPress } = await browser.control(PANEL.id, "w1:p1");
     expect(lastPress).toBe("agent");
@@ -230,11 +270,12 @@ describe("client.browser control", () => {
     expect([mine, theirs].map((rule) => /The last press .* is yours/.test(rule))).toEqual([false, true]);
     expect(await invokeSurface(client, "browser.hand_over", { panelId: PANEL.id, controlKey: "k-3", reason: "Sign in, please" })).toEqual({ control: held, wait: `ovis sdk follow ${PANEL.id}` });
     expect(await invokeSurface(client, "browser.state", { panelId: PANEL.id, after: 8 })).toMatchObject({ seq: 9 });
+    expect(await invokeSurface(client, "browser.state", { panelId: PANEL.id, controlKey: "k-3" })).toMatchObject({ seq: 9 });
     await expect(invokeSurface(client, "browser.hand_over", { panelId: PANEL.id, controlKey: "k-3", reason: "Sign in" }, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
     const at = `/api/browser-panels/${PANEL.id}/control`, started = { path: at, method: "POST", body: { pane_id: "w1:p1" }, key: null };
     expect(calls).toEqual([
-      started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-secret" }, { path: `${at}?after=6&frame=0`, method: "GET", body: undefined, key: null },
-      started, started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-3" }, { path: `${at}?after=8&frame=0`, method: "GET", body: undefined, key: null },
+      started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-secret" }, { path: `${at}?after=6&frame=0`, method: "GET", body: undefined, key: "k-secret" },
+      started, started, { path: `${at}/hand-over`, method: "POST", body: { reason: "Sign in, please" }, key: "k-3" }, { path: `${at}?after=8&frame=0`, method: "GET", body: undefined, key: null }, { path: `${at}?frame=0`, method: "GET", body: undefined, key: "k-3" },
     ]);
   });
 
@@ -262,6 +303,48 @@ describe("client.browser control", () => {
     await expect(invokeSurface(client, "browser.answer_dialog", keyed, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
     expect(calls.map(({ body }) => (body as { action: unknown }).action)).toEqual([
       { kind: "answer-dialog", dialog: "7", accept: false }, { kind: "answer-dialog", dialog: "8", accept: true, text: "" }, { kind: "answer-dialog", dialog: "9", accept: true }, { kind: "answer-dialog", dialog: "9", accept: true, text: "Kim" },
+    ]);
+  });
+
+  it("gives a field files of this PC by the ID of what it asks for", async () => {
+    const { calls, browser, transport } = wire(...Array.from({ length: 2 }, () => Response.json(DONE)));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    expect(await driver.giveFiles("7", ["/a/cv.pdf"])).toEqual(DONE.result as never);
+    expect(() => driver.giveFiles("7", [])).toThrow("at least one path");
+    await using client = createOvisClient({ transport });
+    const keyed = { panelId: PANEL.id, controlKey: "k-secret", file: "8", paths: ["/a/cv.pdf", "~/b.pdf"] };
+    expect(await invokeSurface(client, "browser.give_files", keyed)).toEqual(DONE.result);
+    await expect(invokeSurface(client, "browser.give_files", { ...keyed, paths: [] })).rejects.toMatchObject({ code: "invalid_arguments" });
+    await expect(invokeSurface(client, "browser.give_files", keyed, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.map(({ body }) => (body as { action: unknown }).action)).toEqual([{ kind: "give-files", file: "7", paths: ["/a/cv.pdf"] }, { kind: "give-files", file: "8", paths: ["/a/cv.pdf", "~/b.pdf"] }]);
+  });
+
+  it("explains element and file refusals, in the words of the protocol alone", async () => {
+    const fails = (message: string) => wire(Response.json({ error: { code: "browser_action_failed", message } }, { status: 422 })).browser.driver(PANEL.id, "k").giveFiles("7", ["/a"]);
+    for (const message of [...Object.values(FILE_NOT_GIVEN), ...Object.values(ELEMENT_REFUSALS)]) await expect(fails(message)).rejects.toMatchObject({ code: "browser_action_failed", message });
+    await expect(fails("/home/me/.env is a secret")).rejects.toMatchObject({ message: "The page did not do it." });
+  });
+
+  it("chooses an option of a list by its value, label or index, in the list that a selector or a ref names", async () => {
+    const page = { url: "u", title: "t", text: "x", cut: false, elements: [], snapshot_id: "snap-1" };
+    const { calls, browser, transport } = wire(Response.json({ result: { kind: "read", page } }), ...Array.from({ length: 6 }, () => Response.json(DONE)));
+    const driver = browser.driver(PANEL.id, "k-secret");
+    await driver.read();
+    expect(await driver.select("#country", { label: "\uB300\uD55C\uBBFC\uAD6D" })).toEqual(DONE.result as never);
+    // the snapshot of its latest read, or the one given
+    await driver.select({ ref: "@e1" }, { value: "" });
+    await driver.select({ ref: "@e1", snapshotId: "snap-0" }, { index: 0 });
+    for (const option of [{}, { value: "a", index: 1 }, { index: -1 }]) expect(() => driver.select("#country", option as never)).toThrow("exactly one of value, label or index");
+    await using client = createOvisClient({ transport });
+    const keyed = { panelId: PANEL.id, controlKey: "k-secret" };
+    for (const given of [{ selector: "#country", value: "" }, { ref: "@e2", snapshotId: "snap-2", label: "\uB300\uD55C\uBBFC\uAD6D" }, { ref: "@e2", index: 0 }]) expect(await invokeSurface(client, "browser.select", { ...keyed, ...given })).toEqual(DONE.result);
+    for (const given of [{ value: "a" }, { selector: "#a", ref: "@e1", value: "a" }, { selector: "#a", snapshotId: "s", value: "a" }, { selector: "#a" }, { selector: "#a", value: "a", label: "A" }, { selector: "#a", index: -1 }, { selector: "#a", index: 0.5 }]) {
+      await expect(invokeSurface(client, "browser.select", { ...keyed, ...given }), JSON.stringify(given)).rejects.toMatchObject({ code: "invalid_arguments" });
+    }
+    await expect(invokeSurface(client, "browser.select", { ...keyed, selector: "#a", index: 0 }, { readOnly: true })).rejects.toMatchObject({ code: "read_only" });
+    expect(calls.slice(1).map(({ body }) => (body as { action: unknown }).action)).toEqual([
+      { kind: "select", selector: "#country", label: "\uB300\uD55C\uBBFC\uAD6D" }, { kind: "select", ref: "@e1", snapshot_id: "snap-1", value: "" }, { kind: "select", ref: "@e1", snapshot_id: "snap-0", index: 0 },
+      { kind: "select", selector: "#country", value: "" }, { kind: "select", ref: "@e2", snapshot_id: "snap-2", label: "\uB300\uD55C\uBBFC\uAD6D" }, { kind: "select", ref: "@e2", index: 0 },
     ]);
   });
 

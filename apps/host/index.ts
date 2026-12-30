@@ -14,6 +14,7 @@ import { RelayReceiptIds } from "./services/machines/machine-relay.ts";
 import { nextHost } from "./services/machines/next-pcs.ts";
 import { randomUUID } from "node:crypto";
 import { OrderSequence } from "./platform/order-sequence.ts";
+import { stateDirNames } from "./platform/update-state.ts";
 import { accessSync, chmodSync, constants, lstatSync, rmSync, statSync } from "node:fs";
 import { serverUrl } from "./herdr-core/core-lock.ts";
 import { nextOvis } from "./herdr-core/next.ts";
@@ -28,16 +29,19 @@ import { readDeviceRegistry, type StoredDevice } from "./services/access/device-
 import { PreferenceStore } from "./services/preferences.ts";
 import { readOmpHeldFilesSetting } from "./agents/omp/omp.ts";
 import { readAgentAliases, useApprovalHub } from "./panes/agent-launch.ts";
-import { ApprovalHub } from "./approvals/hub.ts";
+import { ApprovalHub, relayCommand } from "./approvals/hub.ts";
 import { useTerminalCommandDeps } from "./pane-models/type-command.ts";
 import { endLeftoverAcpKeepers } from "./services/acp-leftovers.ts";
 
-import { driverApprovals } from "./agents/agent-driver.ts";
+import { agentDriver, driverApprovals } from "./agents/agent-driver.ts";
 import { CodexServers, codexSession } from "./approvals/codex-servers.ts";
 import { SeenStore } from "./services/notify/seen.ts";
 import { BrowserControls } from "./services/browser/browser-control.ts";
+import { ownChromes } from "./services/browser/own-reached.ts";
 import { BrowserPanels } from "./services/browser/browser-panels.ts";
+import { handsOf } from "./services/browser/page-hands.ts";
 import { AGENT_BROWSER_DIR, AgentBrowser } from "./services/browser/headless-page.ts";
+import { ensureManagedChrome } from "./services/browser/managed-chrome.ts";
 import { nextPages } from "./services/browser/next-pages.ts";
 import type { SeenFinish } from "../../packages/protocol/seen.ts";
 import { TailnetIdentitySource } from "./services/access/tailscale.ts";
@@ -48,13 +52,13 @@ import { agentCatalogFor } from "./routes/agent-catalog-routes.ts";
 import { AGENT_CATALOG, catalogPlatform } from "../../packages/protocol/agent-catalog.ts";
 import { AgentInstaller } from "./panes/agent-catalog-install.ts";
 import { herdrSocketPath, ping } from "./herdr/client.ts";
-import { coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, runtime, type RuntimeAgents, setRuntime, startCoreConfig, startRuntime, stopServedRuntime } from "./herdr-core/runtime.ts";
+import { coreComesUp, coreConnection, coreRestoreScreen, coreSeenMarker, hcBin, hcMachine, runtime, type RuntimeAgents, setRuntime, startCoreConfig, startRuntime, stopServedRuntime } from "./herdr-core/runtime.ts";
 import { platformProcesses, ResumeReports } from "./agents/resume-report.ts";
 import { opencodeDatabasePath, opencodeRootSessions, opencodeSessionsTitled, opencodeTabsOn } from "./agents/opencode/opencode.ts";
 import { processEnvironment } from "./agents/letta/letta-store.ts";
 import { capabilities } from "./runtime/capabilities.ts";
-import { chooseRuntime, runtimeService, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
-import { startChosenRuntime } from "./herdr-core/runtime-start.ts";
+import { chooseRuntime, runtimeService, runtimeTraces, type RuntimeChoice, type RuntimeService } from "./herdr-core/runtime-choice.ts";
+import { retryCore, startChosenRuntime } from "./herdr-core/runtime-start.ts";
 import { answeredTerminalEnv } from "./herdr-core/terminal-env.ts";
 import { moveService, type HcInstaller } from "./services/machines/runtime-move-service.ts";
 import { moveLockPath } from "./services/machines/runtime-move-lock.ts";
@@ -88,8 +92,9 @@ import { openAccountMove } from "./account/account-move-open.ts";
 import { openPcAccountSocket } from "./account/recovery-server.ts";
 import { JoinNotices } from "./services/access/join-notices.ts";
 import { nextCounts } from "./services/next-counts.ts";
+import { nextTasks } from "./services/next-handed.ts";
 import { nextSettings } from "./services/next-settings.ts";
-import { carryPin, nextPins } from "./services/next-pins.ts";
+import { carryPin, lockedBefore, nextPins } from "./services/next-pins.ts";
 import { nextStopped } from "./services/next-stopped.ts";
 import { Telemetry } from "./services/telemetry.ts";
 import { UsageService } from "./services/usage/usage.ts";
@@ -111,7 +116,7 @@ import { defaultCodexHome } from "./agents/codex/codex-home.ts";
 import { holdOpenCodeNative } from "./panes/opencode-native.ts";
 import { holdCommandHistory } from "./agents/claude/claude-command-history.ts";
 import { holdFilePool } from "./platform/file-pool.ts";
-import { alertAccess, choicesOf, deviceOf, wishesOf } from "./routes/next-routes.ts";
+import { accessEnds, alertAccess, choicesOf, deviceOf, wishesOf } from "./routes/next-routes.ts";
 import { handleRequest, type RequestServices, type ServerContext } from "./routes/dispatch.ts";
 import type { ServerOptions } from "./routes/server-options.ts";
 import { catalogLocate, startSideQuestions } from "./panes/side-question.ts";
@@ -573,6 +578,7 @@ export function createServer(
     resetLocalPaneBindings: () => { approvals.forgetPanes(); codexServers.forgetPanes(); },
     paneVacated: (paneId) => { approvals.forget(paneId); codexServers.forget(paneId); },
     giveWay: (paneId) => next?.giveWay(paneId) ?? Promise.resolve(false),
+    refusesEnd: (look) => next?.refusesEnd(look) ?? Promise.resolve(null),
     handedOver: (paneId) => browserControls?.askedBy(paneId)?.reason,
   }, devices, preferences, usage, usageLogin, browserSnapshot, TYPED_SETTLE_MS, KEY_SETTLE_MS, SUBMIT_DEADLINE_MS, SUBMIT_DELAY_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS });
   const { machines, collector, queueFirstMessage, push } = core;
@@ -706,16 +712,24 @@ export function createServer(
   // an agent's control of a panel's page goes with its pane and the panel (BrowserControls.observe); its page is a tab
   // of the agent's browser, on the agent profile kept in this server's state folder, which the agent may also reach by
   // the DevTools Protocol on a loopback port of its own (agent-cdp-server.ts)
+  const chromes = browserPanels && machines ? ownChromes(stateDir, machines, (...ends) => { browserControls?.endsOwn(...ends); }, process.env, process.platform, () => { const { phase, relay } = ovisRelay.status(); return phase === "online" ? relay : undefined; }) : undefined;
   browserControls = browserPanels && machines
-    ? new BrowserControls({ panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
-      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null), openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR)).openPage, cdp: true,
+    ? new BrowserControls({ own: chromes, panels: browserPanels, machines: () => machines.list(), localSnapshot: core.passiveSnapshot,
+      conversation: (roster, pane) => askTarget(roster, pane).then((target) => target?.conversation ?? null, () => null),
+      openPage: new AgentBrowser(join(stateDir, AGENT_BROWSER_DIR), process.platform === "darwin", undefined, undefined,
+        process.env["OVIS_CHROME_PATH"] || process.env["OVIS_MANAGED_CHROME"] === "0" ? null : () => ensureManagedChrome(stateDir)).openPage, cdp: true,
       toolConnected: () => options.telemetry?.host.count("browser_agent_tool"),
       lastPress: () => lastPressOf(preferences.get().settings),
+      // of a machine that this server stands for no file is on this PC
+      ...hcMachine() === null ? { hands: handsOf([stateDir, ...Object.values(stateDirNames(process.env))]) } : {},
       asks: core.handedChanged }) : null;
   if (browserPanels) machines?.subscribe((event) => {
-    if (event.type !== "machines") return;
-    browserPanels.observe(event.machines);
-    browserControls?.observe();
+    if (event.type === "machines") {
+      browserPanels.observe(event.machines);
+      browserControls?.observe();
+    // the end of an agent's turn is told at once by such a one, and the next roster may show it at work again
+    } else if (event.type !== "machine-message" || event.machine_id !== LOCAL_MACHINE || event.message.type !== "pane-status") return;
+    chromes?.observe();
   }, { internal: true });
   // every socket hears that its panels changed: an Ovis this PC is paired with hears it on its status socket and has
   // its own windows read this PC's panels again (packages/protocol/browser-panel.ts)
@@ -724,6 +738,7 @@ export function createServer(
   const stoppedSessions = new StoppedSessions(serverPorts(stateDir, core));
   stoppedSessions.start();
   const services: RequestServices = {
+    chromes: chromes ?? null,
     next: next = nextOvis(stateDir, {
       proving,
       usage() {
@@ -731,6 +746,7 @@ export function createServer(
         return typeof showUsage === "boolean" ? showUsage : null;
       },
       pulls: () => preferences.get().settings.showPullRequests !== false,
+      callsTrees: () => preferences.get().settings.autoWorktreeNames !== false,
       git: hasGit,
       settings: () => nextSettings(preferences.get().settings),
       onlyMarks: () => !readHerdrUi(options.herdrConfigPath).copy_on_select,
@@ -743,6 +759,7 @@ export function createServer(
         return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
       },
       access: alertAccess(devices),
+      accessEnds: accessEnds(devices),
       // asked for once the runtime has answered, so the socket that is there now is that of the one which did
       run() { const identity = core.sessions.lifetime.observe(); return identity === null ? undefined : herdrLifetime(identity); },
       muted: (pane, pc = LOCAL_MACHINE) => paneAlertsMuted(preferences.get().muted_panes, pc, pane),
@@ -755,9 +772,11 @@ export function createServer(
       },
       here: core.usedTill,
       lost: core.lostAt,
+      onEnded: core.onEnded,
       ...options.telemetry ? { counts: nextCounts(options.telemetry, (visit) => core.countVisit(undefined, visit)) } : {},
       finish: (pane) => core.workers.alertOf(pane),
       starter: (pane) => core.started.starterOf(pane),
+      tasks: nextTasks(core.delegations),
       context(pane) {
         const context = core.contextOf(pane);
         return context?.window ? { used: context.used, window: context.window } : undefined;
@@ -767,10 +786,11 @@ export function createServer(
         return total > 0 ? { done, total, ...current && { current } } : undefined;
       },
       page: (pane) => browserControls?.drivenBy(pane) ?? browserPanels?.openedByAgent(pane),
-      ...browserControls ? { pages: nextPages(browserControls), handed: (pane) => browserControls.askedBy(pane) } : {},
-      typed: core.personTyped,
+      ...browserControls ? { chromes, pages: nextPages(browserControls), handed: (pane) => browserControls.askedBy(pane) } : {},
+      typed(pane) { core.personTyped(pane); chromes?.typed(pane); },
       seen: (pane) => { core.workers.seen(pane); },
       asks,
+      adds: (agent, folder) => agentDriver(agent).startWords?.(folder, join(stateDir, "start-words"), relayCommand()) ?? [],
       stopped: nextStopped(stoppedSessions),
       installedAgents: async () => {
         const platform = catalogPlatform(process.platform);
@@ -781,6 +801,7 @@ export function createServer(
         return rows.filter((row) => row !== null);
       },
       pins: nextPins(preferences),
+      locked: () => lockedBefore(preferences),
       ...nextHost(machines),
       alerts: {
         subscribed(device, owner) { const known = push.parse({ endpoint: device.endpoint, keys: device.keys }); if (known) push.subscribe(known, choicesOf(device), deviceOf(owner)); },
@@ -898,7 +919,7 @@ export function createServer(
       // here, not in stopHost: a failed listen stops the host before the panels exist
       browserPanels?.stop();
       browserControls?.stop();
-      const stopped = stopHost(() => {
+      const left = chromes?.stop(), stopped = stopHost(() => {
         registration?.close();
         relay?.stop();
         closeCodexDaemonSources();
@@ -912,7 +933,7 @@ export function createServer(
       releaseCommandHistory();
       requestLog.close();
       auditLog.close();
-      return stopped;
+      return Promise.all([stopped, left]).then(() => undefined);
     },
   };
 }
@@ -981,10 +1002,12 @@ async function startServing(): Promise<void> {
   }
   let launchAccepted = process.env["OVIS_MANAGED"] !== "1";
   let serverRuntime: RuntimeService | undefined;
+  let waitForCore: (() => void) | undefined;
   process.on("message", (message: unknown) => {
     if (message !== null && typeof message === "object" && (message as { type?: unknown }).type === "bridge-accepted") {
       launchAccepted = true;
       serverRuntime?.up?.();
+      waitForCore?.();
     }
   });
   const startEnv = { ...process.env };
@@ -1094,9 +1117,26 @@ async function startServing(): Promise<void> {
   }
   telemetry.start();
   let stopping = false;
+  let stopWaiting: (() => void) | undefined;
+  // herdr-core failed to start and no herdr is here to serve instead: a PC still busy after its boot has it later
+  const traces = fallback === "herdr_core_failed" ? runtimeTraces({ env: startEnv }) : null;
+  if (traces !== null && !traces.tuiInstalled && !traces.tuiRunning) {
+    waitForCore = () => {
+      if (stopping || stopWaiting !== undefined) return;
+      console.log("No herdr is on this PC either, so no terminal works yet: herdr-core is asked again until it answers.");
+      stopWaiting = retryCore(() => coreComesUp(), () => {
+        // only a launcher that restarts the server on a switch can start it again
+        if (startEnv["OVIS_RUNTIME_SWITCH"] !== "1" || typeof process.send !== "function") { console.error("herdr-core answers now: restart Ovis to use it."); return; }
+        console.log("herdr-core answers now: starting again on it.");
+        process.send({ type: "runtime-restart", id: randomUUID() });
+      });
+    };
+    if (launchAccepted) waitForCore();
+  }
   const shutdown = () => {
     if (stopping) return;
     stopping = true;
+    stopWaiting?.();
     telemetry.stop();
     // the supervisor kills a server 6 s after SIGTERM (apps/host/supervisor.ts): what the drain has not saved by
     // SHUTDOWN_DRAIN_MS the browser sends again, as its request then fails

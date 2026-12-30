@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type FileImports, importClosure } from "./ci-browser-parallel.ts";
+import { type FileImports, importClosure } from "./import-closure.ts";
 
 /** A test, or what only tests load: a phrase in the product's own code says nothing of what the test does. */
 const TEST_SIDE = /^scripts\/|[.-](?:test|test-helpers|fixture|fake)\.tsx?$/;
@@ -26,20 +26,19 @@ export const ALSO: readonly string[] = ["apps/cli/plugin-launch.test.ts", "scrip
 export const NOT: readonly string[] = [
   "apps/host/route-paths.conventions.test.ts",
   "apps/host/services/access/devices.test.ts", "apps/host/services/files/files.test.ts", "apps/host/services/updates/rust-host-install.test.ts",
-  "apps/host/socket-handlers.conventions.test.ts", "apps/web/src/lib/i18n.test.ts",
+  "apps/host/socket-handlers.conventions.test.ts",
   "packages/mux/relay-e2ee.spike.test.ts", "scripts/bench/bench.test.ts", "scripts/build-cache.test.ts",
   "scripts/check-report.test.ts", "scripts/check.test.ts", "scripts/guards/lint-declarations.test.ts", "scripts/image-text-scan.test.ts",
   "scripts/native-matrix.test.ts", "scripts/ovis-site.test.ts", "scripts/pty-sidecar.test.ts",
   "scripts/ratchets/growth.test.ts", "scripts/ratchets/moves.test.ts", "scripts/ratchets/tighten.test.ts", "scripts/release-guards.test.ts",
   "scripts/release-upload.test.ts", "scripts/self-hosted-runner.test.ts", "scripts/source-scan.test.ts",
   "scripts/source-upgrade-probe.test.ts", "scripts/status-lifetime.test.ts", "scripts/unit-batch.test.ts", "scripts/verify-attach-join.test.ts",
-  "scripts/verify-composer-lease.test.ts", "scripts/verify-det.test.ts", "scripts/verify-pending-lease.test.ts", "scripts/verify-relay-mux.test.ts",
+  "scripts/verify-det.test.ts", "scripts/verify-pending-lease.test.ts", "scripts/verify-relay-mux.test.ts",
   "scripts/verify-status-collector.test.ts", "scripts/verify-tla-touched.test.ts", "scripts/verify-tla.test.ts", "scripts/verify-turn-gate.test.ts",
-  "scripts/verify-ui.test.ts",
 ];
 
-/** A file of next/ that the old Ovis does not load: next/bridge/lib/ is built into its page too, so scripts/ci-next-only.sh does not take a change to it for one to next/ alone. */
-export const isNextAlone = (file: string): boolean => file.startsWith("next/") && !file.startsWith("next/bridge/lib/");
+/** A file of next/ that the old Ovis does not load: apps/web/bridge/lib/ is built into its page too, so scripts/ci-next-only.sh does not take a change to it for one to next/ alone. */
+export const isNextAlone = (file: string): boolean => ["apps/web/client/", "apps/web/bridge/", "apps/web/demo/", "apps/web/ways/", "packages/api/", "packages/agents/", "packages/wire/"].some((folder) => file.startsWith(folder)) && !file.startsWith("apps/web/bridge/lib/");
 
 /** Whether the rule alone takes a test. */
 export function nextReader(root: string = join(import.meta.dir, "..")): (test: string) => boolean {

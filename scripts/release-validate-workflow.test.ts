@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CI_BROWSER_SHARDS, CI_JOBS, matrixJobs } from "./release-ci-reuse.ts";
+import { CI_JOBS } from "./release-ci-reuse.ts";
 import { DEPLOY_ACTIONS, type Job, parseWorkflow, root, runScript, scriptProblems, type Step, stepList } from "./shell-workflow-rules.ts";
 import { evaluateValue } from "./workflow-expression.ts";
 
@@ -116,6 +116,18 @@ describe("release-validate.yml", () => {
     expect(fast.steps!.slice(0, ids.indexOf("passed")).filter((candidate) => candidate.if !== undefined).map((candidate) => [candidate.name, candidate.if]))
       .toEqual([["Pinned actionlint", "strategy.job-index == 0"], ["Release guards", "strategy.job-index == 0"]]);
     expect(fast.steps!.slice(ids.indexOf("passed") + 1).map((candidate) => candidate.if)).toEqual(["always()"]);
+  });
+
+  test("fetches only the release trees used by the relay and repair tests", () => {
+    const tags = (job: Job) => {
+      const script = step(job, (s) => s.name === "Fetch the pinned upgrade fixtures").run!;
+      return Array.from(script.matchAll(/refs\/tags\/(v[\d.]+):refs\/tags\/\1(?=[ )])/g), (match) => match[1]).sort();
+    };
+    expect(tags(fast)).toEqual(["v0.5.10", "v0.5.16"]);
+    expect(tags(job(ciYml, "integration"))).toEqual(["v0.5.16"]);
+    const guard = step(fast, (s) => s.name === "Release guards").run!;
+    expect(guard).toContain('bun scripts/release-guards.ts --base "$BASE_SHA" --origin-tags');
+    expect(guard).not.toContain("refs/tags/v*");
   });
 
   test("its Fast checks is ci.yml's, step for step", () => {
@@ -311,7 +323,7 @@ describe("release.yml", () => {
 
   test("publish and every job after it run on success alone: none carries a status function", () => {
     const later = after("publish");
-    expect(later.sort()).toEqual(["android-store", "ios-store", "shell-attach", "shell-build", "shell-deploy"]);
+    expect(later.sort()).toEqual(["android-store", "before-shell", "ios-store", "shell-attach", "shell-build", "shell-deploy"]);
     // with one, a job would run although publish was skipped or had refused
     expect(["publish", ...later].filter((id) => STATUS_FUNCTION.test(release.jobs[id]!.if ?? ""))).toEqual([]);
     expect(STATUS_FUNCTION.test("always() && x")).toBe(true);
@@ -378,7 +390,7 @@ describe.skipIf(process.platform === "win32")("the reuse job's answer", () => {
     total_count: 1,
     workflow_runs: [{ id: RUN, path: ".github/workflows/ci.yml", event: "push", head_branch: "main", head_sha: SHA, status: "completed", conclusion, run_attempt: 1, repository: { full_name: REPO }, head_repository: { full_name: REPO } }],
   });
-  const names = [...CI_JOBS, ...matrixJobs(CI_BROWSER_SHARDS)];
+  const names = CI_JOBS;
   const passed = { total_count: names.length, jobs: names.map((name) => ({ name, run_id: RUN, run_attempt: 1, head_sha: SHA, status: "completed", conclusion: "success" })) };
 
   test("with the script itself: a green run of main is a yes, a failed one and a GitHub that fails are a no", async () => {

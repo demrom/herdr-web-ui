@@ -4,6 +4,7 @@
  * stands still, and with it a window that runs beside it: they take no input, run no script and are not drawn. So all of
  * them are taken to wait for the first one that is open.
  */
+import { nothingScript } from "../../../../packages/browser/page-scripts.ts";
 import type { PageDialog } from "../../../../packages/protocol/browser-control.ts";
 import { inTime } from "./chrome-cdp.ts";
 
@@ -126,7 +127,7 @@ export class WindowDialogs {
   leaves(from: string, to: string): Promise<boolean> | undefined {
     if (this.dialogs.holds(this.targetId)) {
       void this.dialogs.gives(this.targetId, false);
-      const ends: Promise<unknown> = this.call("Runtime.evaluate", { expression: "0" }).catch(() => undefined).finally(() => { if (this.left === ends) this.left = undefined; });
+      const ends: Promise<unknown> = this.call("Runtime.evaluate", { expression: nothingScript }).catch(() => undefined).finally(() => { if (this.left === ends) this.left = undefined; });
       this.left = ends;
     }
     const nth = ++this.asked, over = this.left && (nearOf(from) === nearOf(to) ? this.left : inTime(this.left, ENDS_MS).catch(() => undefined));

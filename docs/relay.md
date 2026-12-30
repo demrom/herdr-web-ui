@@ -47,7 +47,7 @@ it's run, not something you can check from outside, so assume that whoever runs 
 network in front of it (Cloudflare, for `relay.ovis.sh`), can record everything above.
 
 A PC keeps a count of its own, on the PC: what it sent and received through the relay on each of its
-last seven days, in `relay/usage.json` of its state folder. Settings → PCs & devices → More settings →
+last seven days, in `relay/usage.json` of its state folder. Settings → PCs & devices → More →
 **Relay data** shows it for each PC in the list: since Ovis started there, today, and over the last seven
 days. It counts the frames the relay passes on, as the relay does, so what a phone sends the PC directly
 (the same Wi-Fi, Tailscale) adds nothing, and a PC that passed nothing through the relay is not listed.
@@ -217,7 +217,7 @@ What keeps that in check:
   any of the traffic, which goes to the relay. What a page shows is in the fragment too: the file a
   tab of its own or a raw file opens, the workspace, pane and file the app's address names, the pane
   a tapped alert opens (`/s/<server_id>/#read=…`, `#ws=…&pane=…&file=…`; a PC's own server keeps
-  them in the query, [`apps/web/src/lib/pageQuery.ts`](../apps/web/src/lib/pageQuery.ts)). An address from an older
+  them in the address itself). An address from an older
   build with them in the query still reaches the host with that page's load (in its request, and as
   the referrer of the files the page loads before the app starts); the app then moves them into
   the fragment, for that entry and any older one Back lands on. A PC's file the app shows is
@@ -230,8 +230,7 @@ app it kept and fetches `app.ovis.sh`'s in the background for the next open
 ([`apps/web/public/sw.js`](../apps/web/public/sw.js)), so a reopen doesn't wait on the host. A new release, a fix
 included, therefore reaches a phone on the open after the one that fetched it. A copy kept more
 than a day ago is not opened first: the host is asked, the copy is used only when it doesn't
-answer. A PC newer than the app reloads the page once onto the host's copy at once (`reloadPage` in
-[`apps/web/src/lib/relay/updateFlow.ts`](../apps/web/src/lib/relay/updateFlow.ts)).
+answer. A PC newer than the app says so on the first page.
 
 To take `app.ovis.sh` out of the picture, [host the app yourself](guide.md#running-your-own-relay).
 
@@ -239,7 +238,7 @@ To take `app.ovis.sh` out of the picture, [host the app yourself](guide.md#runni
 
 A device reaches a PC through the relay in one of **two admission modes**:
 
-1. **Account login.** Sign in on the PC (`ovis login` or **Settings → PCs & devices → Add a connection → Ovis relay**) and on your devices; the PC reads its account's snapshot from `account.ovis.sh` and admits every eligible device key directly ([Linking devices with an account](account.md)).
+1. **Account login.** Sign in on the PC (`ovis login` or **Settings → PCs & devices → Account → Sign in**) and on your devices; the PC reads its account's snapshot from `account.ovis.sh` and admits every eligible device key directly ([Linking devices with an account](account.md)).
 2. **QR code / pairing link.** Scan or paste a `#offer=` link carrying a six-digit one-time pairing code (shown in Settings or printed by `ovis pair --relay`).
 
 **Pairing.** While the relay is online (or while a direct carrier is listening on the LAN/Tailscale),
@@ -250,10 +249,10 @@ characters), which the phone lists the PC under, and optionally ranked `direct` 
 (Tailscale first, then private RFC 1918 LAN addresses; never `169.254.*` link-local addresses)
 ([`packages/mux/relay-offer.ts`](../packages/mux/relay-offer.ts)). It sits in the link's fragment, which
 browsers never send to a server, and the app takes it off the address bar before anything else runs
-([`apps/web/src/lib/relay/boot.ts`](../apps/web/src/lib/relay/boot.ts)). Since a PC's `server_id` is worked out from
+([`apps/web/bridge/first.ts`](../apps/web/bridge/first.ts)). Since a PC's `server_id` is worked out from
 its public key, a link whose key doesn't give its `server_id` can't be that PC's: the app refuses it
 every time it's opened or pasted, before any connection, and saves or removes no key
-(`forgedOffer` in [`next/bridge/lib/relay/shellState.ts`](../next/bridge/lib/relay/shellState.ts)). The code is the same kind the Devices group
+(`forgedOffer` in [`apps/web/bridge/lib/relay/shellState.ts`](../apps/web/bridge/lib/relay/shellState.ts)). The code is the same kind the Devices group
 shows: six digits, good for ten minutes, spent after five wrong tries. The PC makes at most 10
 pairing codes in 10 minutes, and after 20 failed relay pairings in 10 minutes it takes none for the
 next 10: a pairing tried then ends with `auth_failed`, and the phone shows **That pairing code no
@@ -289,8 +288,7 @@ over the relay answer 403 `local_required`. While the relay is off an offer answ
 `relay_off`; while it is in error and no direct carrier is listening it answers 409 `relay_offline`
 (with a direct carrier bound, the offer still mints with `direct` hints so pairing works on the local
 network or Tailscale even when the relay is unreachable).
-An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code of the Ovis relay tab
-of Add a connection, which puts the PC in the account named for it) is made only while the PC is in no
+An offer asked for with the header `x-ovis-no-account-only: 1` (the QR code for **Relay** under **Route** in **Connect → Connect device**, which puts the PC in the account named for it) is made only while the PC is in no
 account and an account is named for it: a PC in an account answers 409 `in_account`, one that no
 account was named for 409 `no_account_named`, and the code of such an offer ends when the PC joins
 an account ([account.md](account.md#how-it-works)). That code pairs through the relay
@@ -575,7 +573,7 @@ it, and the identity reset is refused.
    After an attempt that waited its whole time at the relays for a PC that is away, a page on screen asks again
    after 1 second; a hidden one, and one a relay turned away because too many wait there, keep their
    growing wait. A resume waits by the same rule
-   ([`next/bridge/lib/relay/transport.ts`](../next/bridge/lib/relay/transport.ts)).
+   ([`apps/web/bridge/lib/relay/transport.ts`](../apps/web/bridge/lib/relay/transport.ts)).
 3. **Handshake.** The phone and the PC run the Noise NK handshake over those sockets, with the PC's
    public key from the QR code.
 4. **Admission.** Inside the encrypted channel they speak Ovis Mux v1. The phone sends `HELLO`
@@ -592,7 +590,7 @@ it, and the identity reset is refused.
    on the PC, with at most four for one device key. A fifth session for that device closes one with
    `resource_exhausted`: first one the PC holds for a resume, then the oldest by sign-in order, not by the order their sockets opened.
    Every window of a browser is the same device, so a fifth window takes the place of another
-   ([`next/bridge/lib/relay/pcPlace.ts`](../next/bridge/lib/relay/pcPlace.ts)). A window in the background
+   ([`apps/web/bridge/lib/relay/pcPlace.ts`](../apps/web/bridge/lib/relay/pcPlace.ts)). A window in the background
    that lost its place waits until it is shown. A window on screen comes back by itself after 1 to 3 seconds, at most
    once in two minutes: it takes the place of the next one, until that is a window in the background. Hidden before it is back,
    it waits as well.
@@ -736,68 +734,29 @@ action. These bound when the app releases it, not when the PC runs it.
 
 ## Ovis Mux v1
 
-Ovis Mux v1 carries HTTP requests, event streams and WebSockets over the one encrypted channel:
-[`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts) has the frames,
-[`packages/mux/relay-mux-engine.ts`](../packages/mux/relay-mux-engine.ts) the streams, flow control and
-scheduling. Each mux frame is one encrypted message.
+HTTP, event streams and WebSockets share one encrypted channel. Each mux frame travels as
+one encrypted message.
 
 ### Envelope
 
-Every frame starts with 8 bytes, big-endian:
-
-| Offset | Size | Field |
-| --- | --- | --- |
-| 0 | 1 | version, always `1` (`RELAY_PROTOCOL`) |
-| 1 | 1 | frame type |
-| 2 | 2 | flags |
-| 4 | 4 | stream ID: 0 for the session, odd numbers for the streams the phone opens |
-
-A frame is at most 16,384 bytes, envelope included. Metadata is UTF-8 JSON with no duplicate keys;
-bodies and WebSocket messages are raw bytes, never base64. An unknown type, an unknown flag or an
-oversized frame ends the session before anything in it is parsed.
+The eight-byte big-endian header holds the version, type, flags and stream ID. Zero identifies
+the session. Phones open streams with odd IDs. Metadata uses UTF-8 JSON with unique keys.
+Bodies and WebSocket messages use raw bytes.
 
 ### Frames
 
-For reviewers and other clients: `FrameType` and the payload types in
-[`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts) are the source, and this table changes with them.
-
-| Type | Name | From | Carries |
-| --- | --- | --- | --- |
-| `0x01` | `HELLO` | phone | `protocol: "ovis-mux"`, the versions and the features it offers (the feature strings in `packages/mux/relay-mux.ts`; `direct-carrier` and `direct-tailnet`, for example, are answered in `AUTH_OK`) |
-| `0x02` | `WELCOME` | PC | version 1, selected features, the limits, `nonce` (32 random bytes), `server_version`, `relay_protocol`, `min_supported_client`, and optionally `hello_sha256`, `rekey_every`, `resume_window_ms` |
-| `0x03` | `AUTH` | phone | `scheme: "device-key"`, `device_id`, `signature` (64 bytes, P-256 `r` and `s`, base64url) |
-| `0x0A` | `PAIR` | phone | the six-digit `code`, a `label` of up to 64 characters, `public_key` (P-256 SPKI, base64url), and optionally `kind` (`phone` or `computer`, shown only; an older PC ignores it and an unknown value is dropped) |
-| `0x04` | `AUTH_OK` | PC | `session_id`, `device_id`, `role` (`drive` or `watch`), and with `direct-carrier` `direct`: up to four `ws://<private IPv4>:<port>`, and the PC's Tailscale address too for a phone that also offered `direct-tailnet` ([Direct on the same network](#direct-on-the-same-network)) |
-| `0x05` | `SESSION_ERROR` | either | a `code` from [Errors](#errors-and-close-codes) and a short `message` |
-| `0x06` | `GOAWAY` | either | `shutdown` or `id_exhausted`, the last stream ID taken, how long to drain (up to 5 seconds) |
-| `0x07`, `0x08` | `PING`, `PONG` | either | a 64-bit number, echoed |
-| `0x09` | `RECEIVED` | either | how many frames have arrived so far, `RECEIVED` itself not counted (the receipt budget) |
-| `0x10` | `HTTP_OPEN` | phone | method, path and query, headers, whether a body follows |
-| `0x11` | `HTTP_ACCEPT` | PC | nothing: the PC takes the request body |
-| `0x12` | `HTTP_HEADERS` | PC | status and headers |
-| `0x13` | `HTTP_DATA` | either | body bytes |
-| `0x14` | `HTTP_END` | either | the end of a body, with trailers; flag `STOPPED` ends one cut short after `HTTP_STOP_REQUEST` |
-| `0x15` | `HTTP_STOP_REQUEST` | PC | stop sending the request body |
-| `0x20` | `WS_OPEN` | phone | path and query, headers, subprotocols |
-| `0x21` | `WS_ACCEPT` | PC | the subprotocol and headers |
-| `0x22` | `WS_DATA` | either | a message or a piece of one; flags `START`, `END`, `TEXT` |
-| `0x23` | `WS_CLOSE` | either | close code, reason, and `abort` for a close that doesn't wait |
-| `0x30` | `CREDIT` | either | how many bytes of a stream have been read, which opens its window again |
-| `0x31` | `RESET` | either | ends one stream with a code from [Errors](#errors-and-close-codes) |
+[`FrameType` and `MuxFrame`](../packages/mux/relay-mux.ts) define the wire tags and payloads.
+The [v1 compatibility tests](../packages/mux/relay-mux.test.ts) give a complete example for
+each tag and check both codecs against independently constructed bytes. The
+[engine](../packages/mux/relay-mux-engine.ts) checks direction and order.
 
 ### Requests through the mux
 
-- **Headers.** A request keeps only `content-type`, `accept`, `range`, `if-none-match`,
-  `if-modified-since`, `content-length`, `x-request-id`, `x-herdr-machine`, `x-herdr-update`,
-  `last-event-id`, `if-match` and `x-ovis-screen`; the PC drops any other. It gives every request the origin
-  `https://relay.ovis.invalid`, marks it same-origin and asks for an unencoded body. A response keeps
-  only `content-type`, `content-length`, `content-range`, `accept-ranges`, `etag`, `last-modified`,
-  `cache-control`, `content-disposition`, `retry-after`, `x-request-id` and the security headers
-  `content-security-policy`, `x-content-type-options`, `cross-origin-resource-policy` and
-  `referrer-policy`, exactly as the handler set them, and `x-server-time` (the PC's clock as it
-  answered a chat's read) to a phone that offered the `server-time-header` feature in HELLO: an
-  older phone refuses a header it does not list. For the same reason `allow` goes only with an answer
-  of the new API (`/v1/…`), which no older phone asks for. No cookie is ever set.
+- **Headers.** The PC filters incoming requests and the client rejects unknown response headers.
+  See [`REQUEST_HEADERS` and `RESPONSE_HEADERS`](../packages/mux/relay-mux.ts) for the allowlists.
+  The PC supplies a synthetic same-origin request at `https://relay.ovis.invalid` and asks for an
+  unencoded body. The [host](../apps/host/relay/session.ts) sends `x-server-time` only to a client
+  offering `server-time-header` and `allow` only for the new API. It never sets a cookie.
 - **Bodies and event streams.** A request body may be up to 64 MiB. Responses stream as they're
   read, and an event stream such as the PC list's (`/api/machines/events`) is a response that stays
   open. A request gets the same time budget as on a direct connection: 60 seconds unless its route
@@ -837,7 +796,7 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   and `X-Frame-Options: SAMEORIGIN`.
 - **Without it.** Where no service worker that speaks this protocol controls the page, the app
   fetches the whole file through the relay and shows a `blob:` copy of at most 64 MiB
-  (`RELAY_BLOB_LIMIT` in `next/bridge/lib/relay/resources.ts`). Text, source and Markdown files don't take this
+  (`RELAY_BLOB_LIMIT` in `apps/web/bridge/lib/relay/resources.ts`). Text, source and Markdown files don't take this
   path: the viewer reads them through the mux and shows them as usual. Of the rest, only pictures,
   videos, sounds and PDFs open in place this way. Any other raw file, SVG pictures included, comes down as a download, since a
   `blob:` copy would run with the app's own address. For a larger file the viewer says "Too large
@@ -849,11 +808,11 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   alone. Until you press **Run scripts** above the page, the host draws it in a frame of its own
   that allows no script (`sandbox=""`), so nothing in the page runs; after the press it writes the
   page into its own document. A tab beside a pane remembers the press for that file in this browser
-  until **Stop scripts** (`apps/web/src/lib/pageScripts.ts`). The host's Content-Security-Policy is the PC's policy for rendered
+  until **Stop scripts** ([`apps/web/client/box/page.tsx`](../apps/web/client/box/page.tsx)). The host's Content-Security-Policy is the PC's policy for rendered
   pages (`pagePolicy(null)`), so the page's inline scripts run once you asked for them, while the
   sandbox's opaque origin keeps it away from the app, its device keys and the relay connection.
   The new screens have their pages drawn by a second script in that same document, always in a frame inside it and
-  under a policy of their own ([`next/protocol/page.ts`](../next/protocol/page.ts)). That policy lets a page ask nobody
+  under a policy of their own ([`packages/wire/page.ts`](../packages/wire/page.ts)). That policy lets a page ask nobody
   for anything. In Safari a page whose scripts run can still send out what it and the files put into it contain, in the names
   of the servers it has the browser connect to. Only Chrome, from version 152 on, can be told to open no such connection, so
   everywhere else, and in a phone app that brings the client along, the line beside **Run scripts** says it.
@@ -868,68 +827,27 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
 
 ### Flow control and scheduling
 
-A phone has one connection to the PC, so the mux shares it out:
+Each stream gets its own receive window. A slow reader holds up that stream. A stalled
+connection holds up every stream on that phone, while other phones can keep working.
 
-- **Credit per stream.** A side sends a stream's data only within its window: 320 KiB for an HTTP
-  stream, 1 MiB for a WebSocket. The receiver opens the window again with `CREDIT` as the app reads,
-  so a slow reader slows only its own stream.
-- **Receipt budget.** A sender has at most 424 KiB of frames sent but not yet confirmed by
-  `RECEIVED`: 408 KiB of ordinary traffic and 16 KiB of control frames. At most 384 KiB of the
-  ordinary share is bulk, so 24 KiB always stays free for interactive frames. Bulk can still sit up
-  to 384 KiB ahead of a terminal frame on the one ordered connection. That's about 31 ms at
-  100 Mbit/s, and longer on a slow link, though the scheduler still puts interactive frames first.
-- **Memory reserved.** Before it admits a stream, a session reserves that stream's receive window
-  against one cap of 12 MiB for all its streams together, not 12 MiB per stream.
-  These values are set in [`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts) and
-  [`packages/mux/relay-mux-engine.ts`](../packages/mux/relay-mux-engine.ts).
-- **Scheduling.** Control frames go first, at most 8 in a row while data waits. Interactive streams
-  (terminal sockets at `/ws` or `/v1/panes/<pane>/terminal`, and GET event streams at
-  `/api/machines/events` or `/v1/events`, also over a socket for the latter, including the `/v1` paths behind `/pc/<id>`) and bulk streams
-  (everything else) then take turns, round robin within each class. After four times the wire size
-  of a bulk frame in interactive traffic, one ready bulk frame gets a turn. Receipts make
-  room for that frame before smaller interactive frames spend the shared flight budget. A full
-  bulk budget, a stream waiting for credit or a file that has nothing ready never holds up a terminal.
-- **Queues.** A sender queues at most 4 MiB, and at most 3 MiB of that for streams other than
-  terminals, so terminal output always has room.
-- **Waiting requests.** When every stream slot is taken, the app's HTTP requests wait their turn in
-  order, at most 64 of them, each for up to 30 seconds. A request past either limit fails with an
-  error rather than hanging, and so does one cancelled while it waits. When the connection drops,
-  every waiting request fails; none is sent again over the next connection, so a `POST` never runs
-  twice ([`next/bridge/lib/relay/transport.ts`](../next/bridge/lib/relay/transport.ts)).
+[`CREDIT` and `RECEIVED`](../packages/mux/relay-mux-engine.ts) account for bytes read on one
+stream and frames received across the session, respectively. The [scheduler tests](../packages/mux/relay-mux-engine.test.ts)
+exercise the two forms of contention. File transfers must leave room for terminals, and a
+stream of small terminal writes must eventually leave room for a full file frame.
 
-One limit can't be designed away: all of a phone's streams share its one connection. When that
-connection stalls (a slow mobile network, an app sent to the background), all of that phone's
-streams wait together. Other phones and the PC itself don't.
+The [client](../apps/web/bridge/lib/relay/transport.ts) drops pending requests when the
+connection ends. Replaying a `POST` on a fresh connection could repeat its effect.
 
 ### Limits
 
-The values are `LIMITS_V1` and `MAX_LARGE_WS_MESSAGE_BYTES` in [`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts) and
-the engine's limits in [`packages/mux/relay-mux-engine.ts`](../packages/mux/relay-mux-engine.ts); this table changes with them.
-
-| What | Limit | Past it |
-| --- | --- | --- |
-| Frame | 16,384 bytes | the session ends (`protocol_error`) |
-| Streams open at once, per phone | 32, at most 8 of them WebSockets and 4 event streams | the new stream is refused (`refused`) |
-| New streams | 32 a second, bursts of up to 64 | the session ends (`resource_exhausted`) |
-| Frames | 4,096 a second, bursts of up to 8,192 | the session ends (`resource_exhausted`) |
-| Sending past a stream's window | none allowed | the session ends (`flow_control_error`) |
-| Request body | 64 MiB | `413` |
-| WebSocket message | 1 MiB; 3 MiB from the PC to a phone that offered `large-ws-messages` | the socket closes with `1009` |
-| Queued to send | 4 MiB, at most 3 MiB of it outside terminals | that stream is reset (`resource_exhausted`) |
-| Admission | `AUTH_OK` within 10 seconds of the protected channel opening, and within 15 seconds of the PC opening its data socket ([how a connection is made](#how-a-connection-is-made) says what a verification under way gets) | the session ends (`timeout`), or the socket closes |
-| Keepalive | the PC sends `PING` after 20 seconds without traffic and waits 60 seconds for `PONG` | the session ends (`timeout`) |
-| Request time | 60 seconds unless the route sets another, none for the PC list's event stream | the stream is reset (`upstream_lost`) |
-| A reader that takes nothing | 30 seconds | the stream is reset (`slow_consumer`) |
-| Closing a WebSocket | 5 seconds to finish | the socket is torn down |
-
-The relay service has limits of its own (frame size, phones per PC, connections per address):
-[apps/relay/README.md](../apps/relay/README.md#limits-and-close-codes).
+[`LIMITS_V1`](../packages/mux/relay-mux.ts) defines the negotiated stream counts, windows and
+sizes. The [engine tests](../packages/mux/relay-mux-engine.test.ts) cover admission, rate limits,
+queue pressure and timeouts. The relay service has [separate connection and frame limits](../apps/relay/README.md#limits-and-close-codes).
 
 ## Errors and close codes
 
-`SESSION_ERROR` ends the whole session. The codes are `SESSION_ERRORS` and the `RESET` codes `STREAM_ERRORS` in
-[`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts); these lists change with them. The three Step 2 codes go only to an
-app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed`, or `internal_error` while it waits.
+`SESSION_ERROR` ends the whole session. Older apps that omit `account-opens-all-1` in `HELLO`
+receive `auth_failed` or `internal_error` in place of `held`, `not_listed` and `admission`.
 
 | Code | When |
 | --- | --- |
@@ -950,11 +868,8 @@ app whose `HELLO` offered `account-opens-all-1`: an older one hears `auth_failed
 | `account_unreachable` | the PC could not ask the account service whether its account still lists it, so it lets no device of the account in; only to a client that offered `account-listing-errors-1` |
 | `account_readd_required` | the PC left its account (the account stopped listing it, or its binding named no listing) and waits to be added again at the PC; only to a client that offered `account-listing-errors-1`, after it proved a key the PC knew for that account. The client keeps its key |
 
-`RESET` ends one stream and leaves the others: `cancelled`, `refused` (over a stream limit, or the
-session is closing), `bad_request`, `body_too_large`, `message_too_large`, `stream_protocol_error`,
-`upstream_lost` (its time ran out or the PC's side went away), `slow_consumer`, `resource_exhausted`
-and `internal_error`. `GOAWAY` takes no new streams: `shutdown` when the relay is turned off on the
-PC, `id_exhausted` when a connection has used up its stream IDs.
+`RESET` ends one stream with a [`StreamError`](../packages/mux/relay-mux.ts). `GOAWAY`
+stops new streams when the relay shuts down or the connection runs out of stream IDs.
 
 WebSocket close codes the app can see through the relay:
 
@@ -995,8 +910,8 @@ the phone's own codes are in the table above. The relay service's own close code
 [apps/relay/README.md](../apps/relay/README.md#limits-and-close-codes).
 
 What the app on the phone shows when a connection doesn't come up, for the commonest cases
-([`next/bridge/lib/relay/shellState.ts`](../next/bridge/lib/relay/shellState.ts); every screen's title and words are in
-`apps/web/src/components/relayFailureText.ts` and `apps/web/src/components/RelayShellScreens.tsx`):
+([`apps/web/bridge/lib/relay/shellState.ts`](../apps/web/bridge/lib/relay/shellState.ts); every screen's title and words are in
+[`apps/web/client/first.tsx`](../apps/web/client/first.tsx) and [`apps/web/client/away.tsx`](../apps/web/client/away.tsx)):
 
 | Screen | When |
 | --- | --- |
@@ -1033,8 +948,7 @@ can be apart.
   **Update now**, which asks the PC to install the latest release through the relay, when the PC's
   install updates itself, and with the installer and plugin steps otherwise. Raise it only in a PR
   that makes the app need a newer PC, with a changelog line, and mark code kept for older PCs
-  `// COMPAT(relay): added in <v>, remove after <v+2>`. No CI job runs the app against the release tagged
-  `MIN_SERVER_VERSION`; `bun scripts/relay-e2e-regression.ts --skew <tag>` runs that check by hand.
+  `// COMPAT(relay): added in <v>, remove after <v+2>`.
 - **Newer PC.** A PC newer than the app means the app's cached copy is out of date: the app checks
   for a newer version of itself and reloads, once. The phone app's own copy of the client
   ([The phone app's client](development.md#the-phone-apps-client)) never reloads: it opens the PC as it is.
@@ -1296,7 +1210,7 @@ plugin; a browser stays on the relay.
   falls back to the relay silently; a refusal by the PC (a removed device) is final as over the
   relay. The carriers are saved with the pairing for the next start. A browser has no such socket
   and always uses the relay.
-- **Said where it is.** While the relay is on, Settings → PCs & devices → More settings → Devices and
+- **Said where it is.** While the relay is on, Settings → PCs & devices → More → Devices and
   access shows **Direct connection** with its one switch, which governs the home network and the Tailscale
   listener together, and one line: off, "Relay connections stay on the relay."; on, that the Ovis
   app on a phone that reaches this PC on the same Wi-Fi or over Tailscale moves to a direct
@@ -1328,19 +1242,6 @@ plugin; a browser stays on the relay.
 
 ## Code
 
-| Path | What it does |
-| --- | --- |
-| [`apps/relay/`](../apps/relay/README.md) | the relay service: routing core, Cloudflare Worker, Bun server |
-| [`apps/host/relay/`](../apps/host/relay) | the PC's side: identity, link to the relay, direct carrier and LAN mDNS (`mdns.ts`), sessions, WebSockets over the mux, the switch and its routes |
-| [`packages/mux/relay-wake.ts`](../packages/mux/relay-wake.ts) | OS sleep/wake clock-jump detection for immediate PC and client redial |
-| [`packages/mux/relay-e2ee.ts`](../packages/mux/relay-e2ee.ts) | the encryption, from Ovis's fork of paseo's code in `packages/crypto/vendor/paseo-e2ee/` (its README lists every file and whether it still matches upstream) |
-| [`packages/mux/relay-mux.ts`](../packages/mux/relay-mux.ts), [`packages/mux/relay-mux-engine.ts`](../packages/mux/relay-mux-engine.ts) | Ovis Mux v1 |
-| [`packages/mux/relay-offer.ts`](../packages/mux/relay-offer.ts) | the pairing link |
-| [`apps/host/relay/suites.ts`](../apps/host/relay/suites.ts) | the suites the PC accepts, and `OVIS_RELAY_SUITE2` |
-| [`packages/crypto/resume-keys.ts`](../packages/crypto/resume-keys.ts) | resume secrets, keys and the ratchet |
-| [`packages/mux/relay-resume.ts`](../packages/mux/relay-resume.ts) | resume on both ends: the frame buffer, the counts, the parked engine and the phone's attempts |
-| [`apps/host/relay/resume-table.ts`](../apps/host/relay/resume-table.ts) | the PC's resume table: candidates, the window's deadline and the gate; [`resume.ts`](../apps/host/relay/resume.ts) gives it the real cryptography |
-| [`next/bridge/lib/relay/`](../next/bridge/lib/relay) | the browser's end: channel, device key, transport and file loading, for today's screens and the new ones |
-| [`apps/web/src/lib/relay/`](../apps/web/src/lib/relay) | the hosted app: its start, its account and its screens |
-| [`apps/web/public/sw.js`](../apps/web/public/sw.js) | the service worker; in the hosted app it also answers file addresses through the relay |
-| [`scripts/shell-build.ts`](../scripts/shell-build.ts) | the hosted app's build (`bun run build:shell`, into `dist-shell/`) |
+- [Relay service](../apps/relay/README.md) and [PC connections](../apps/host/relay)
+- [Transport and mux](../packages/mux), [channel implementation](../packages/crypto/vendor/paseo-e2ee/README.md)
+- [Browser transport](../apps/web/bridge/lib/relay), [service worker](../apps/web/public/sw.js) and [hosted app build](../scripts/shell-build.ts)

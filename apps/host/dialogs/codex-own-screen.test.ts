@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { codexBoxShown, codexOwnScreenOpen } from "./codex.ts";
+import { codexBoxShown, codexOwnScreenOpen, codexEditorOpen } from "./codex.ts";
 
 // Screens recorded from a real Codex in an isolated herdr session (apps/host/fixtures/input-rows/README.md): 0.163.0 as
 // `herdr pane read --format ansi` gave them, and 0.167.0 as the text the bridge reads before a send.
@@ -17,12 +17,12 @@ describe("codexOwnScreenOpen", () => {
   it("reads every recorded screen of Codex 0.163: a list, a field, the status line's editor and the pager are open, the composer is not", () => {
     const read = Object.fromEntries(readdirSync(RECORDED).filter((file) => file.endsWith(".ansi")).sort()
       .map((file) => [file.replace(/\.ansi$/, ""), codexOwnScreenOpen(stripVTControlCharacters(readFileSync(join(RECORDED, file), "utf8")))]));
-    // open, at 120 and at 40 columns; Escape leaves the /diff pager up (`diff-closed`), q closes it (`diff-closed-q`)
+    // open, at 120 and at 40 columns; Escape leaves the /diff pager unchanged, q closes it (`diff-closed-q`)
     const open = ["cd-untrusted-repo-open", "diff-open", "permissions-open", "rename-open", "statusline-open", "theme-open"].flatMap((name) => [`${name}-120`, `${name}-40`]);
-    expect(Object.keys(read).filter((name) => read[name]).sort()).toEqual([...open, "diff-closed-120"].sort());
+    expect(Object.keys(read).filter((name) => read[name]).sort()).toEqual(open.sort());
     // the composer at rest, after each screen closed, and with a draft in it (/mention leaves `@`)
     expect(Object.keys(read).filter((name) => !read[name]).sort()).toEqual(["cd-untrusted-repo-closed-120", "diff-closed-q-120", "diff-closed-q-40", "mention-closed-120",
-      "permissions-closed-120", "permissions-closed-40", "permissions-idle-120", "permissions-idle-40", "rename-closed-40"]);
+      "permissions-closed-40", "permissions-idle-120", "permissions-idle-40", "rename-closed-40"]);
   });
 
   it("reads every recorded screen of Codex 0.167, at 100 and at 40 columns", () => {
@@ -235,5 +235,16 @@ describe("codexBoxShown", () => {
     ["nothing", [""]],
   ])("finds none in %s", (_editor, rows) => {
     expect(codexBoxShown(rows.join("\n"))).toBeFalse();
+  });
+});
+
+describe("the editor that Codex opened with Ctrl+G", () => {
+  // Codex 0.180.0, in 120 columns and in 39, with an editor that draws no screen of its own
+  it.each(["editor", "editor-40"])("has the terminal in the recording %s, though the box still shows", (name) => {
+    const screen = Bun.stripANSI(readFileSync(new URL(`../../../packages/agents/codex/recordings/0.180.0-${name}.ansi`, import.meta.url), "utf8"));
+    const closed = screen.replace(/Save and close external.*/, "? for shortcuts");
+    expect([codexEditorOpen(screen), codexEditorOpen(closed)]).toEqual([true, false]);
+    // the same words in what was said, over the box
+    expect(codexEditorOpen(closed.replace("say ok CONTROL", "$&\n  Save and close external editor to continue."))).toBeFalse();
   });
 });

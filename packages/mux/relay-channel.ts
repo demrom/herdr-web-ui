@@ -11,11 +11,7 @@ import { ClientResume, isReceipt, ResumeAdapter } from "./relay-resume.ts";
 import type { ClientResumeAttempt } from "./relay-resume.ts";
 import { elapsedClock } from "./relay-wake.ts";
 import type { SecureChannel, Transport } from "./relay-e2ee.ts";
-import {
-  ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, decodeFrame, DIRECT_CARRIER,
-  DIRECT_TAILNET, E2EE_REKEY, E2EE_RESUME, E2EE_SUITE, FrameType, isDirectCarrier, isTailnetCarrier,
-  KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, RELAY_PROTOCOL, SERVER_TIME_HEADER,
-} from "./relay-mux.ts";
+import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, decodeFrame, DIRECT_CARRIER, DIRECT_TAILNET, E2EE_REKEY, E2EE_RESUME, E2EE_SUITE, FrameType, isDirectCarrier, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, RELAY_PROTOCOL, SERVER_TIME_HEADER } from "./relay-mux.ts";
 import { pairFingerprint, PENDING_MS, signPairProof } from "../protocol/pair-fingerprint.ts";
 import { MuxEngine, MUX_SETUP_MS } from "./relay-mux-engine.ts";
 import type { MuxClock, MuxOptions, SessionFrame } from "./relay-mux-engine.ts";
@@ -998,9 +994,10 @@ export async function probeDirect(offer: RelayOffer, direct: string, socketFor: 
  * (`refused`: a close of RELAY_REFUSALS before it assigned the connection, or a full room's after it), or the carrier failed with nothing said (`unreachable`: no assignment,
  * an error or a dropped socket; a relay's HTTP 429 before the upgrade looks the same to a browser).
  * `offlineGraceMs` (relays only): once the relay's `assigned` says no PC is connected (`pc_online: false`), the probe
- * waits only this long more for one before it is `silent`; a relay that says nothing of the PC gets the full `ms`.
+ * waits only this long more for one before it is `silent`; one that says nothing of the PC gets the full `ms`.
+ * `pcOnline`: the relay has it connected.
  */
-export type PcProbe = { readonly kind: "answered"; readonly ms: number } | { readonly kind: "silent" } | { readonly kind: "refused" } | { readonly kind: "unreachable" };
+export type PcProbe = { readonly kind: "answered"; readonly ms: number } | { readonly kind: "silent"; readonly pcOnline?: true } | { readonly kind: "refused" } | { readonly kind: "unreachable" };
 
 export function probePc(offer: RelayOffer, via: { readonly direct: string } | { readonly relay: string; readonly offlineGraceMs?: number }, socketFor: (url: string) => RelaySocket, ms: number, signal?: AbortSignal): Promise<PcProbe> {
   const unreachable: PcProbe = { kind: "unreachable" };
@@ -1019,6 +1016,7 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
     let secure: SecureChannel | undefined;
     let settled = false;
     let assignedAt: number | undefined;
+    let silent: PcProbe = { kind: "silent" };
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     const settle = (answer: PcProbe): void => {
       if (settled) return;
@@ -1032,7 +1030,7 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
       socket.close(4000, "probe done");
       resolve(answer);
     };
-    const failed = (): void => settle(assignedAt === undefined ? unreachable : { kind: "silent" });
+    const failed = (): void => settle(assignedAt === undefined ? unreachable : silent);
     const timer = setTimeout(failed, ms);
     const aborted = (): void => settle(unreachable);
     signal?.addEventListener("abort", aborted, { once: true });
@@ -1061,6 +1059,7 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
       if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "assigned") { settle(unreachable); return; }
       const started = performance.now();
       assignedAt = started;
+      if ("pc_online" in value && value.pc_online === true) silent = { kind: "silent", pcOnline: true };
       if ("relay" in via && via.offlineGraceMs !== undefined && "pc_online" in value && value.pc_online === false) {
         if (via.offlineGraceMs <= 0) { failed(); return; }
         graceTimer = setTimeout(failed, via.offlineGraceMs);
@@ -1072,13 +1071,6 @@ export function probePc(offer: RelayOffer, via: { readonly direct: string } | { 
       }).then((channel) => { secure = channel; if (settled) channel.close(4000, "probe done"); }, () => settle(unreachable));
     };
   });
-}
-
-export function orderDirectRoutes(carriers: readonly string[], worked?: string): string[] {
-  const rank = (carrier: string): number => isTailnetCarrier(carrier) ? 1 : 0;
-  return carriers.map((carrier, index) => ({ carrier, index }))
-    .sort((a, b) => rank(a.carrier) - rank(b.carrier) || Number(b.carrier === worked) - Number(a.carrier === worked) || a.index - b.index)
-    .map(({ carrier }) => carrier);
 }
 
 /**

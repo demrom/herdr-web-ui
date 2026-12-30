@@ -1,65 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { testTerminal, type TestTerminal } from "../ghostty/testTerminal.test-support.ts";
 import type { ILink } from "./types.ts";
 import { fileUriPath } from "../../protocol/fileUri.ts";
-import { bareNameLinks, hyperlinkFilter, terminalFileLinkProvider, terminalFileLinks } from "./fileLinks.ts";
+import { bareNameLinks, terminalFileLinkProvider, terminalFileLinks } from "./fileLinks.ts";
 
 const click = { button: 0 } as MouseEvent;
 const written = (term: TestTerminal, text: string) => new Promise<void>((resolve) => term.write(text, resolve));
-
-describe("hyperlinkFilter", () => {
-  // each terminal holds a seat in the engine pool until disposed, which later files count on being free
-  const opened: TestTerminal[] = [];
-  afterEach(() => { for (const term of opened.splice(0)) term.dispose(); });
-  const underlined = (term: TestTerminal, y: number, cols: number) => Array.from({ length: cols },
-    (_, x) => term.buffer.active.getLine(y)?.getCell(x)?.isUnderline() ? "1" : "0").join("");
-  const filtered = async () => {
-    const term = await testTerminal({ cols: 30, rows: 4 });
-    opened.push(term);
-    const filter = hyperlinkFilter();
-    term.parser.registerOscHandler(8, filter.handler);
-    return Object.assign(term, { filter });
-  };
-
-  it("draws no line under a link this app cannot open, as herdr streams OmO's side panel", async () => {
-    const term = await filtered();
-    // herdr's stream: the link stays open over the row's padding and closes on the next row
-    await written(term, "\x1b]8;;omo-panel:file/.gitignore\x1b\\ M .gitignore\x1b[0;39;49m     \x1b[2;1H\x1b]8;;\x1b\\\x1b]8;;omo-panel:file/AGENTS.md\x1b\\ M AGENTS.md");
-    expect(underlined(term, 0, 30)).toBe("0".repeat(30));
-    expect(underlined(term, 1, 30)).toBe("0".repeat(30));
-    expect(term.buffer.active.getLine(0)?.translateToString(true).trimEnd()).toBe(" M .gitignore");
-    // End the last open panel, then repeat with explicit OSC 8 ids, including punctuation.
-    expect(term.filter.handler(";")).toBe(false);
-    for (const id of ["a", "Z_7-", "1234567890"]) {
-      expect(term.filter.handler(`id=${id};omo-panel:${id}`)).toBe(true);
-      expect(term.filter.handler(";")).toBe(false);
-    }
-  });
-
-  it("keeps the links it opens, and an SGR underline", async () => {
-    const term = await filtered();
-    await written(term, "\x1b]8;;https://example.com\x1b\\web\x1b]8;;\x1b\\ \x1b]8;;file:///tmp/a.md\x1b\\file\x1b]8;;\x1b\\ \x1b[4mul\x1b[24m");
-    const line = term.buffer.active.getLine(0);
-    expect([0, 4, 9].map((x) => line?.hyperlink?.(x))).toEqual(["https://example.com", "file:///tmp/a.md", null]);
-    expect(underlined(term, 0, 12)).toBe("000000000110");
-  });
-
-  it("lets a link that replaces an open one through, so the open one ends where it should", async () => {
-    const term = await filtered();
-    await written(term, "\x1b]8;;https://example.com\x1b\\ab\x1b]8;;omo-panel:x\x1b\\cd\x1b]8;;\x1b\\ef\x1b]8;;omo-panel:y\x1b\\gh");
-    const line = term.buffer.active.getLine(0);
-    expect(Array.from({ length: 8 }, (_, x) => line?.hyperlink?.(x))).toEqual(["https://example.com", "https://example.com", "omo-panel:x", "omo-panel:x", null, null, null, null]);
-  });
-
-  it("starts over with the terminal when a pane change resets it under an open link", async () => {
-    const term = await filtered();
-    await written(term, "\x1b]8;;https://example.com\x1b\\open");
-    term.reset();
-    term.filter.reset();
-    await written(term, "\x1b]8;;omo-panel:file/a\x1b\\ M a");
-    expect(underlined(term, 0, 4)).toBe("0000");
-  });
-});
 
 describe("terminal file links", () => {
   it("excludes sentence punctuation but preserves encoded filename punctuation", async () => {
@@ -76,6 +22,25 @@ describe("terminal file links", () => {
     const term = await testTerminal({ cols: 120 });
     await written(term, "see file:///tmp/Bob's-notes.md and 'file:///tmp/a.md'");
     expect(terminalFileLinks(term.buffer.active, 1, () => {}).map((link) => link.text)).toEqual(["file:///tmp/Bob's-notes.md", "file:///tmp/a.md"]);
+    term.dispose();
+  });
+  it("keeps filename brackets and excludes surrounding punctuation and URL queries", async () => {
+    const term = await testTerminal({ cols: 200 });
+    await written(term, "[sandbox:/mnt/[a].pdf] {sandbox:/mnt/b.pdf} path=sandbox:/mnt/c.pdf https://far/?q=sandbox:/mnt/d.pdf sandbox://far?x=(path=sandbox:/mnt/a.pdf) (path=sandbox:/mnt/e.pdf)");
+    const paths: string[] = [];
+    for (const link of terminalFileLinks(term.buffer.active, 1, path => paths.push(path)).filter(link => link.text.startsWith("sandbox:"))) link.activate(click);
+    expect(paths).toEqual(["/mnt/[a].pdf", "/mnt/b.pdf", "/mnt/c.pdf", "/mnt/e.pdf"]);
+    expect(fileUriPath("sandbox:/mnt/a%23l12")).toBe("/mnt/a#l12");
+    for (const suffix of ["%3A12", "%23L12", "%3A12%3A5"]) expect(fileUriPath("sandbox:/mnt/data/a.md" + suffix)).toBeNull();
+    term.dispose();
+  });
+
+  it("links a sandbox:/ URI and none inside the address of a host", async () => {
+    const term = await testTerminal({ cols: 200 });
+    await written(term, "sandbox:/mnt/data/a.pdf (sandbox:/mnt/data/b.pdf) sandbox://far/sandbox:/mnt/data/c.pdf https://far/sandbox:/mnt/data/d.pdf sandbox://far?x=sandbox:/mnt/a.md (https://far)(sandbox:/mnt/data/e.pdf)");
+    const opened: string[] = [];
+    for (const link of terminalFileLinks(term.buffer.active, 1, (path) => opened.push(path)).filter((link) => link.text.startsWith("sandbox:/"))) link.activate(click);
+    expect(opened).toEqual(["/mnt/data/a.pdf", "/mnt/data/b.pdf", "/mnt/data/e.pdf"]);
     term.dispose();
   });
   it("does not append an unrelated hard row after a full-width URI", async () => {
@@ -115,6 +80,10 @@ describe("terminal file links", () => {
     // a control character written encoded is refused too: the server trimmed `%0A` and opened /etc/hosts
     for (const uri of ["file:///etc/hosts%0A", "file:///tmp/a%1B.md", "file:///tmp/a%7F.md"]) expect(fileUriPath(uri)).toBeNull();
     expect(fileUriPath("file:///tmp/Bob's-notes.md")).toBe("/tmp/Bob's-notes.md");
+    // Codex sandbox:/mnt/data/... URIs resolve to local paths under the same guards
+    expect(fileUriPath("sandbox:/mnt/data/deck-elecrow-attachment.png")).toBe("/mnt/data/deck-elecrow-attachment.png");
+    expect(fileUriPath("sandbox://host/mnt/data/a.png")).toBeNull();
+    expect(fileUriPath("sandbox:/mnt/data/a%0A.png")).toBeNull();
     // a Windows drive path loses the slash a URI puts before it
     expect(fileUriPath("file:///C:/Users/Alice/readme.md")).toBe("C:/Users/Alice/readme.md");
   });

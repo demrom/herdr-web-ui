@@ -1,0 +1,37 @@
+import type { Words } from "./words.ts";
+
+export const ja: Words = {
+  typeNumber: (range) => `${range} を入力して選択…`, typeNumberOrWords: (range) => `${range} または返答を入力…`, typeNumbersOrWords: "番号（例: 1 3）または返答を入力…", typeNumbers: "選ぶ番号を入力（例: 1 3）", typeAnswer: "返答を入力…",
+  answerAbove: "上のカードで回答してください", allowsNothing: "送信していません。ここに入力しても何も許可されません。上のカードで回答してください。", asMessage: "メッセージとして送信", skipped: "スキップしました",
+  chooseFirst: (range) => `上の選択肢から選び、${range} を入力してください。`, seeTerminal: "ターミナルを見る", findInChat: "会話を検索", empty: "まだ会話はありません。", begins: (agent, folder) => `${folder} で ${agent} に何を頼みますか？`, older: "以前のメッセージを表示", between: "間のメッセージを省略しています。続きを表示",
+  chatFailed: "会話を読み込めませんでした。", fromScreen: "この会話の記録が見つからないため、ターミナルの文字を表示しています。", newBelow: "新しいメッセージ", toMine: "上の自分のメッセージへ", toMyLast: "自分の最後のメッセージへ", isLate: "チャットの表示が遅れています", workingNow: "作業中…", compactsNow: "会話を圧縮中…", noPc: "PC に接続できません。再接続中…",
+  did: { edit: "編集", write: "書き込み", read: "読み取り", search: "検索", command: "実行", plan: "計画を更新", ask: "質問しました", helper: "ヘルパーに依頼" }, does: { edit: "編集中", write: "書き込み中", read: "読み取り中", search: "検索中", command: "実行中", plan: "計画を更新中", ask: "質問中", helper: "ヘルパーが作業中" }, waits: { edit: "編集", write: "書き込み", read: "読み取り", search: "検索", command: "コマンド", plan: "計画", ask: "質問", helper: "ヘルパー" },
+  files: (edited, read) => edited ? `${edited} ファイルを編集${read ? `、${read} ファイルを読み取り` : ""}` : `${read} ファイルを読み取り`, searches: (n) => `検索 ${n} 回`, lookups: (n) => `ウェブ参照 ${n} 回`,
+  commands: (n) => `コマンド ${n} 件`, helpers: (n) => `ヘルパー ${n} 件`, times: (name, n) => `${name} ×${n}`, tools: (n, beside) => `${beside ? "ほかの" : ""}ツール ${n} 件`, inAll: (time, alone) => alone ? `合計 ${time}` : `（合計 ${time}）`, worked: "作業完了", workedFor: (time) => `${time} 作業`, thought: "思考", filesChanged: (n) => `${n} ファイルを変更`, failedTool: "失敗",
+  nothingMore: "これ以上はありません。", fromSession: (name) => name ? `別のセッションからのメッセージ: ${name}` : "別のセッションからのメッセージ", taskEnded: "バックグラウンドタスクが終了しました",
+  noReport: "タスクは結果を報告しませんでした。", endedAs: { failed: "失敗", cancelled: "キャンセル" }, newerEntry: "このバージョンの Ovis では表示できない項目です。ターミナルを確認してください。", stoppedHere: "停止しました", cutHere: "回答がここで途切れています。プログラムが終了したか、PC のディスクがいっぱいです。", compacted: "会話を圧縮しました", shortened: (before, after) => `${before} → ${after} トークン`, recap: "これまでのまとめ", showSummary: "要約を表示", hideSummary: "要約を閉じる",
+  requestFailed: "リクエスト失敗", triedAgain: (n) => `リクエストが ${n} 回失敗し、再試行しました`, chartOpens: "ファイルを開く", limit: "使用上限に達しました", messageTo: (name) => `${name} へのメッセージ…`, removeFile: (name) => `${name} を外す`, image: (n) => `[画像 #${n}]`, goesOnceRead: "ファイルを読み込みしだい送信します", footnote: (n) => `脚注 ${n}`, toFootnote: (n) => `本文中の脚注 ${n} に戻る`, heldOnceRead: "ファイルを読み込んだら保留します", notPutIn: "コピーした画像を取得できませんでした。もう一度貼り付けてください。", stillLacks: "送信していません。このメッセージの画像がまだこのデバイスにありません。画像なしで送信するには、文章を変更してください。", unread: (files) => `読み込めなかったため外しました: ${files}`, tooLarge: (files) => `大きすぎて添付できません: ${files}。1 ファイル 32 MB までです。`, asText: "テキストとして貼り付け",
+  cutOff: (n) => `貼り付けた内容のうち ${n.toLocaleString()} 文字が入りませんでした。メッセージは 20,000 文字までです。`, closeList: "一覧を閉じる", commandList: "コマンド", fileList: "ファイル", noCommand: "一致するコマンドがありません。入力を続けるか、語を変えてください。", signsLeft: (n) => `残り ${n} 文字`, noneLeft: (most) => `${most.toLocaleString()} 文字の上限`,
+  tooMuch: (most) => `入りきりません。メッセージは ${most.toLocaleString()} 文字までです。`, discard: "破棄", notHeld: "このデバイスに保存できなかったため、保留していません。", stop: "停止", stopping: "停止中…", stopUnclear: "まだ作業中の可能性があります。ターミナルを確認してください。", notStopped: "停止できませんでした。PC に接続できません。",
+  sent: "送信済み", sending: "送信中…", waitsForOne: "前のメッセージを待っています", waitsTurn: (n) => n === 1 ? "順番待ち" : `${n} 件のメッセージが順番待ち`, notRead: (agent, n) => n === 1 ? `${agent} はまだ読んでいません` : `${agent} はまだ ${n} 件のメッセージを読んでいません`, clearAndSend: "消して送信", opensThere: "続きはターミナルです。", answersThere: "回答はターミナルにあります。",
+  why: {
+    question: "送信していません。回答を待っている質問があります。", draft: "送信していません。ターミナルの入力欄に書きかけの文字があります。", no_input: "送信していません。ターミナルに別の画面が出ています。",
+    no_agent: "送信していません。ここではエージェントが動いていません。", conversation: "送信していません。ターミナルは別の会話に移りました。", working: "実行していません。エージェントが作業中です。手が空いてからもう一度お試しください。", failed: "送信できませんでした。", command: "送信していません。このエージェントは「!」で始まるメッセージをコマンドとして実行することがあります。前に言葉を入れてください。",
+    not_installed: "送信していません。コリーが使う Claude Code がこの PC にありません。インストールしてから、もう一度送信してください。", signed_out: "送信していません。この PC の Claude Code にサインインしていません。ターミナルで「claude auth login」を実行してから、もう一度送信してください。",
+    lacks: "送信していません。このコリーのプロバイダーが必要とする変数が、この PC で設定されていません。名前は「名前、任せること、エージェント」で確認できます。設定してから、もう一度送信してください。",
+    linked: "送信していません。ovis-collie フォルダーの MEMORY.md など、コリーが最初に読むファイルが、リンクかほかのユーザーのものです。通常のファイルに置き換えてから、もう一度送信してください。",
+    too_old: "送信していません。このコリーのエージェントは、この PC では古すぎます。更新してから、もう一度送信してください。", other_rules: "送信していません。このコリーのエージェントが Ovis の決めた規則に従わないため、起動しませんでした。", other_tools: "送信していません。このコリーのエージェントには Ovis の知らないツールがあり、確認できないため、起動しませんでした。Ovis を更新すると使えることがあります。",
+  },
+  asksCollie: "コリーに何を頼みますか？", allowsWhat: "コリーが確認せずに行うこと", allowsAbout: "選ぶと、いま確認中のものにもすぐ適用されます。鍵のある場所の名前が出てくるときは必ず確認します。実行したプログラムが自分で開くものまでは止められません。記憶は「先に確認」以外では自分で書きます。", allowsFailed: "変更できませんでした", allowsUnsure: "変更を確認できません", allows: { ask: { name: "先に確認", label: "読むこと以外はすべて先に確認" }, small: { name: "重要なときだけ", label: "変更とネット利用だけ確認" }, all: { name: "確認しない", label: "確認せずにすべて実行" } }, collieMay: "どこまで確認するかは、下の盾のボタンで選べます。覚えておくよう頼んだことは、新しい会話（/clear）でも覚えています。", stopUnheard: "コリーはまだ作業中かもしれません。停止の指示はまだ届いていません。",
+  modelAndEffort: "モデルと推論", changeModel: "モデルを変更", chooseModel: "モデルを選択", effort: (level) => `推論レベル: ${level}`,
+  changing: { model: "モデルを変更中…", effort: "推論レベルを変更中…" }, model: "モデル", reasoning: "推論", searchModels: "モデルを検索", clearSearch: "モデル検索をクリア", allModels: "すべてのモデル",
+  favorites: "お気に入り", filterModels: "モデルの絞り込み", noFavorites: "モデルの横の星を押すと、ここに表示されます。", star: (name) => `${name} をお気に入りに追加`, unstar: (name) => `${name} をお気に入りから削除`,
+  showLess: "折りたたむ", allLines: (n) => `${n} 行すべて表示`, wholeMessage: "メッセージ全体を表示", failedOnes: (n) => `失敗 ${n} 件`, messagesGot: (n) => `メッセージ ${n} 件を受信`, tasksEnded: (n) => `バックグラウンドタスク ${n} 件が終了`,
+  thinking: "思考", told: { note: "メモ", tip: "ヒント", important: "重要", warning: "警告", caution: "注意" }, usual: "既定",
+  keepsModel: (agent) => `${agent} は、選んだ値を新しいセッションの既定としても保存することがあります。`, readingModels: "モデルを読み込み中…", modelsUnread: "エージェントのモデル一覧を読み取れませんでした。",
+  changeUnclear: "変更されたか確認できません。ターミナルを確認してください。",
+  notChanged: {
+    question: "変更していません。回答を待っている質問があります。", draft: "変更していません。ターミナルの入力欄に書きかけの文字があります。", no_input: "変更していません。ターミナルに別の画面が出ています。",
+    no_agent: "変更していません。ここではエージェントが動いていません。", conversation: "変更していません。ターミナルは別の会話に移りました。", working: "変更していません。エージェントが作業中です。手が空いてからもう一度お試しください。", failed: "変更できませんでした。",
+  },
+};

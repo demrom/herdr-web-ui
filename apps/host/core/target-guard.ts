@@ -9,7 +9,7 @@
  */
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { OVIS_CODEX_SOURCE } from "../../../packages/protocol/live-session.ts";
-import { agyOwnsPane, agyVisit, releaseAgyPane } from "../agents/agy/agy-store.ts";
+import { agyFirstVisitEmpty, agyOwnsPane, agyVisit, releaseAgyPane } from "../agents/agy/agy-store.ts";
 import { claudeGeneration, claudeWriteTarget, localClaude } from "../agents/claude/claude-selection.ts";
 import { codexResumeHint, type CodexResumeHint } from "../agents/codex/codex-resume-hint.ts";
 import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
@@ -28,6 +28,9 @@ import { ovisWriter, type OvisSource, type Writer, type WriteTargetGuard } from 
 import { checkPiTarget, piBoundTo, piPinLost, piTarget, submittedPi } from "./pi-target.ts";
 import { queueBoxHolds } from "./native-queue.ts";
 import { omoRequiresLivePin, omoSwitchedFrom } from "./omo-target.ts";
+
+/** How long the last look at the screen may take: the pane waits for it with a write under way. */
+const SCREEN_MS = 2_000;
 
 export const TARGET_CHANGED_FAULT = {
   code: "pending_target_changed",
@@ -90,7 +93,7 @@ export function captureSubmittedTarget(
  */
 export function verifyAgyArrival(
   submitted: SubmittedTarget,
-  identity: Pick<PendingIdentity, "agent">,
+  identity: Pick<PendingIdentity, "agent" | "agySelection">,
   confirmedOtherForeground = false,
 ): void {
   const currentVisit = agyVisit(submitted.paneId);
@@ -105,6 +108,11 @@ export function verifyAgyArrival(
     return;
   }
   if (identity.agent === "agy" && currentVisit !== submitted.agyVisit) {
+    // A pane nobody had looked at gets its first visit from this submit's own look (`currentIdentity`): no change of
+    // target. Where Agy held and left a conversation while the submit waited, the visit is a later one, and refused.
+    if (submitted.agyVisit === undefined && agyFirstVisitEmpty(submitted.paneId) && identity.agySelection?.startsWith("unwritten:agy:")) {
+      return;
+    }
     throw withCheck(new HerdrError(TARGET_CHANGED_FAULT.code, TARGET_CHANGED_FAULT.message), "agy-visit-changed");
   }
 }
@@ -352,13 +360,20 @@ export function createTargetWriter(
     }
     // Windows names no foreground process group: herdr-core keeps Codex in front while the editor its Ctrl+G opens in the
     // same console takes every key, a message's Enter too. Only Codex's own box on the screen read now tells them apart
+    // herdr-core names the first program of a terminal alone, and herdr 1 the editor beside a Codex that is still in front:
+    // elsewhere the screen is asked for that editor only
     const ownBox = boxOnScreen(identity.agent);
-    if (ownBox && ((deps.platform ?? process.platform) === "win32" || identity.farPid !== undefined)) {
-      const screen = await paneRead({ paneId, source: "detection", format: "text" }).then((read) => read.text, () => "");
-      const other = otherChatFault(identity, screen);
-      if (other) return fail(other);
-      const holds = () => options.text !== undefined && queueBoxHolds(identity.agent, screen, options.text);
-      if (!ownBox.shown(screen, holds)) return fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
+    if (ownBox) {
+      const screen = await paneRead({ paneId, source: "detection", format: "text", timeoutMs: SCREEN_MS }).then((read) => read.truncated ? null : read.text, () => null);
+      const covered = () => fail(withCheck(new HerdrError("agent_blocked", ownBox.refusal), "own-box-not-shown"));
+      // a screen that cannot be read, or not all of it, may show the editor: nothing is typed on a guess
+      if (screen === null || ownBox.editing(screen)) return covered();
+      if ((deps.platform ?? process.platform) === "win32" || identity.farPid !== undefined) {
+        const other = otherChatFault(identity, screen);
+        if (other) return fail(other);
+        const holds = () => options.text !== undefined && queueBoxHolds(identity.agent, screen, options.text);
+        if (!ownBox.shown(screen, holds)) return covered();
+      }
     }
     if (identity.agent === null
       && !await windowsShellIdle(identity.processPid, undefined, deps.platform, deps.processTable)) {

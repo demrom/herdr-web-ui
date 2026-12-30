@@ -22,10 +22,11 @@ import { requestOrigin, serveStatic, staticSite } from "./static.ts";
 import { compressResponse } from "./compress.ts";
 import type { ShellAgentLocator } from "../agents/shell-agents.ts";
 import type { AgentDetector } from "../panes/agent-catalog-detect.ts";
-import type { Next } from "../../../next/server/index.ts";
+import type { Next } from "../../../packages/api/index.ts";
 import type { MoveService } from "../services/machines/runtime-move-service.ts";
 import type { BrowserControls } from "../services/browser/browser-control.ts";
 import type { BrowserPanels } from "../services/browser/browser-panels.ts";
+import type { OwnChromes } from "../services/browser/own-chromes.ts";
 import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
 import type { AccountMailbox } from "../account/mailbox.ts";
@@ -51,7 +52,7 @@ import { localRoutes } from "./local-routes.ts";
 import { askedRoutes } from "./asked-routes.ts";
 import { nextRoutes } from "./next-routes.ts";
 import { browserRoutes } from "./browser-routes.ts";
-import { askRoutes } from "./ask-routes.ts";
+import { extensionRoutes } from "./extension-routes.ts";
 import { delegationRoutes } from "./delegation-routes.ts";
 import { machineExecRoute } from "./machine-exec.ts";
 import { nativeTaskRoutes } from "./native-task-routes.ts";
@@ -62,6 +63,8 @@ import { handlePushRequest } from "../services/notify/push-requests.ts";
 export interface RequestServices {
   /** the new Ovis (next/), served beside this one */
   readonly next: Next;
+  /** the Chromes of the person's own; null where this PC has none */
+  readonly chromes: Pick<OwnChromes, "comes" | "talks"> | null;
   readonly runtimeMove: MoveService | null;
   /** the agents a restart of this PC's runtime stopped; null where the server keeps no record of them */
   readonly stoppedSessions: StoppedSessions | null;
@@ -149,7 +152,7 @@ export interface ServerContext {
 /** the route groups in the order handleRequest asks them */
 const ROUTE_GROUPS: readonly ((route: RouteRequest) => RouteAnswer | Promise<RouteAnswer>)[] = [
   pcRoutes, deviceRoutes, updateRoutes, accountRoutes, serviceRoutes, usageRoutes, notifyRoutes, healthRoutes, runtimeRoutes, moveSuggestionRoutes,
-  browserRoutes, auditRoutes, delegationRoutes, askRoutes, nativeTaskRoutes, machineExecRoute, localRoutes, askedRoutes, nextRoutes,
+  browserRoutes, extensionRoutes, auditRoutes, delegationRoutes, nativeTaskRoutes, machineExecRoute, localRoutes, askedRoutes, nextRoutes,
 ];
 
 export async function handleRequest(request: Request, ctx: ServerContext): Promise<Response | undefined> {
@@ -209,7 +212,7 @@ async function dispatch(route: RouteRequest): Promise<Response | undefined> {
 
   // static client - public even when the API is gated, so the login UI can load
   setRequestRoute("static");
-  return (options.distDir === undefined ? serveStatic : staticSite(options.distDir))(route.pathname, request.headers.get("accept-encoding"), requestOrigin(request), new URL(request.url).search);
+  return (options.distDir === undefined ? serveStatic : staticSite(options.distDir))(route.pathname, request.headers.get("accept-encoding"), requestOrigin(request));
 }
 
 /** The account and the relay. */

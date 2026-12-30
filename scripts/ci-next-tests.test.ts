@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { ALSO, isNextAlone, nextReader, nextTests, NOT } from "./ci-next-tests.ts";
-import { importClosure } from "./ci-browser-parallel.ts";
+import { importClosure } from "./import-closure.ts";
 import { suiteTestFiles, testFiles } from "./ci-test-timings.ts";
 import { repo } from "./source-scan.ts";
 
@@ -12,13 +12,14 @@ it("runs next/'s own tests for a change to it, and the old ones that load, walk 
   expect(own.length).toBeGreaterThan(0);
   expect(chosen).toEqual(expect.arrayContaining(own));
   for (const [how, file] of [
-    ["the host starts with it", "apps/host/routes/next-routes.test.ts"], ["loads the host", "next/bridge/lib/relay/transport.test.ts"], ["starts the host by its path", "apps/host/start-failure.test.ts"],
+    ["the host starts with it", "apps/host/routes/next-routes.test.ts"], ["loads the host", "apps/web/bridge/lib/relay/transport.test.ts"], ["starts the host by its path", "apps/host/start-failure.test.ts"],
     ["what it may import", "scripts/next-boundary.test.ts"], ["walks every folder", "scripts/conventions.test.ts"], ["type-checks the checkout", "scripts/typecheck.test.ts"], ["copies the checkout", "apps/cli/plugin-launch.test.ts"],
-    // next/bridge/ is held to the rules of the browser's code (the web role of ratchets/roots.json), and a build of today's page reads it
-    ["what Safari can read", "apps/web/src/conventions.test.ts"], ["what the browser may do", "apps/host/conventions.test.ts"], ["the agents' names", "apps/host/catalog.conventions.test.ts"], ["what the page is built from", "scripts/size-budgets.test.ts"],
+    // apps/web/bridge/ is held to the rules of the browser's code (the web role of ratchets/roots.json), and a build of today's page reads it
+    ["what Safari can read", "scripts/client.conventions.test.ts"], ["what the browser may do", "apps/host/conventions.test.ts"], ["the agents' names", "apps/host/catalog.conventions.test.ts"], ["what the page is built from", "scripts/size-budgets.test.ts"],
   ] as const) expect(chosen, how).toContain(file);
   expect(chosen).not.toContain("apps/host/core/keyed-paste.test.ts");
-  expect(chosen.length).toBeLessThan(units.length / 4);
+  // each agent has a few small files of its own: with fifteen of them these are a little more than a third
+  expect(chosen.length).toBeLessThan(units.length * 0.35);
 });
 
 it("names in its two lists only what the rule gets wrong", () => {

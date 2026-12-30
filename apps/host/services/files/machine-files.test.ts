@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as herdr from "../../herdr/client.ts";
@@ -12,13 +12,13 @@ import type { MachineHc } from "./machine-files.ts";
  * The machine's core, played by this PC: `machine.exec` runs its argv here, as hc runs it on that machine,
  * so the script the server sends is the one tested; `terminal.put` answers as hc does.
  */
-function core(methods = ["machine.exec", "terminal.put"], refusePut: string | null = null, path = process.env["PATH"]) {
+function core(methods = ["machine.exec", "terminal.put"], refusePut: string | null = null, path = process.env["PATH"], home = process.env["HOME"]) {
   const puts: Record<string, unknown>[] = [];
   const hc: MachineHc = {
     hello: async () => ({ version: "0.1.18", core: { id: "core", name: "core" }, methods, features: [] }),
     call: (async (method: string, params: Record<string, unknown>) => {
       if (method === "machine.exec") {
-        const proc = Bun.spawn(params["argv"] as string[], { env: { ...process.env, PATH: path, ...(params["env"] as Record<string, string>) }, stdout: "pipe", stderr: "pipe" });
+        const proc = Bun.spawn(params["argv"] as string[], { env: { ...process.env, PATH: path, HOME: home, ...(params["env"] as Record<string, string>) }, stdout: "pipe", stderr: "pipe" });
         const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).bytes(), new Response(proc.stderr).bytes(), proc.exited]);
         const kept = 8_000_000;
         return { code, signal: null, ms: 1, timed_out: false, truncated: stdout.byteLength > kept, stdout: Buffer.from(stdout.subarray(0, kept)).toString("base64"), stderr: Buffer.from(stderr).toString("base64") };
@@ -55,6 +55,9 @@ describe("the files of another machine of herdr-core (#4905, #4504)", () => {
     folder = join(dir, "project");
     mkdirSync(join(folder, "sub"), { recursive: true });
     mkdirSync(join(folder, ".hidden"));
+    mkdirSync(join(dir, "spaced "));
+    mkdirSync(join(dir, "locked", "in"), { recursive: true });
+    chmodSync(join(dir, "locked"), 0o600);
     writeFileSync(join(folder, "a.txt"), "hello");
     writeFileSync(join(folder, "with space.png"), PNG);
     writeFileSync(join(folder, ".env"), "secret");
@@ -63,10 +66,32 @@ describe("the files of another machine of herdr-core (#4905, #4504)", () => {
     writeFileSync(join(folder, "long.txt"), "x".repeat(20_000));
     symlinkSync("a.txt", join(folder, "link.txt"));
     symlinkSync("nowhere", join(folder, "broken"));
+    symlinkSync("locked/in", join(dir, "alias"));
   });
   afterAll(async () => {
     for (const server of servers) await server.stop();
+    chmodSync(join(dir, "locked"), 0o700);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.each([["workspace", {}], ["tab", { workspace_id: "w" }]] as const)("starts a new %s in that machine's home for ~, never this PC's", async (kind, target) => {
+    const refused = new HerdrError("spawn_failed", "stop here");
+    using workspace = spyOn(herdr, "workspaceCreate").mockRejectedValue(refused);
+    using tab = spyOn(herdr, "tabCreate").mockRejectedValue(refused);
+    const create = kind === "workspace" ? workspace : tab;
+    const make = (ask: ReturnType<typeof serve>, cwd: string) => ask(`/api/${kind}/create`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...target, cwd }) });
+    const ask = serve(core(undefined, null, undefined, dir).hc);
+    for (const [cwd, started] of [["~", dir], ["~/project", folder], ["~/project/sub", join(folder, "sub")], ["~/spaced ", join(dir, "spaced ")], [folder, folder], ["/gone/there", "/gone/there"]] as const) {
+      create.mockClear();
+      await make(ask, cwd);
+      expect(create.mock.calls.map(([options]) => options?.cwd)).toEqual([started]);
+    }
+    create.mockClear();
+    for (const cwd of ["~/gone", "~/project/broken", "~/project/a.txt", "~/\0"]) expect(await error(await make(ask, cwd))).toEqual([400, "invalid_cwd"]);
+    // root enters any folder
+    if (process.getuid?.() !== 0) for (const cwd of ["~/locked", "~/locked/in", "~/locked/gone", "~/alias"]) expect(await error(await make(ask, cwd))).toEqual([400, "permission_denied"]);
+    expect(await error(await make(serve(core([]).hc), "~/project"))).toEqual([501, "unsupported"]);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("lists a folder there, with its files and without hidden names unless asked, with GNU find or without it (macOS)", async () => {
@@ -169,10 +194,10 @@ describe("the files of another machine of herdr-core (#4905, #4504)", () => {
     expect(await error(await old(`/api/fs/stat?path=${q(join(folder, "a.txt"))}`))).toEqual([501, "unsupported"]);
   });
 
-  it("still refuses what is not read there yet: diffs, git, Markdown lists, searches, new folders and edits", async () => {
+  it("still refuses what is not read there yet: diffs, pull requests, Markdown lists, searches, new folders and edits", async () => {
     const ask = serve(core().hc);
     for (const [path, init] of [
-      ["/api/workspace/diff/files?pane_id=t1", {}], ["/api/workspace/git/log?pane_id=t1", {}], ["/api/workspace/pr?pane_id=t1", {}],
+      ["/api/workspace/diff/files?pane_id=t1", {}], ["/api/workspace/pr?pane_id=t1", {}],
       ["/api/pane/files?pane_id=t1", {}], ["/api/pane/docs?pane_id=t1", {}], [`/api/fs/text?pane_id=t1&path=a.txt`, {}],
       ["/api/workspace/directories", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: folder, name: "made" }) }],
     ] as const) {

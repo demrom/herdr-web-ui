@@ -26,30 +26,30 @@ describe("a pull request's reach into the server-side jobs", () => {
     ["a script", ["scripts/install-herdr-core.ts"]],
     ["a dependency", ["bun.lock"], ["package.json"]],
     ["ci.yml and the action its jobs set up with", [".github/workflows/ci.yml"], [".github/actions/setup-ci/action.yml"]],
-    ["the client build's config", ["apps/web/vite.config.ts"]],
-    ["the client's account and relay code, which the ovis command shares", ["apps/web/src/lib/account/store.ts"], ["apps/web/src/lib/relay/new.ts"], ["next/bridge/lib/relay/shellState.ts"], ["next/bridge/lib/account/myPcs.ts"], ["next/bridge/lib/nativeApp.ts"], ["next/bridge/lib/shellMode.ts"]],
-    ["the client code that code loads", ["next/bridge/lib/i18n/language.ts"], ["apps/web/src/lib/i18n.ko.ts"], ["apps/web/src/lib/settings.ts"], ["apps/web/src/lib/themes.generated.ts"]],
+    ["the server of the screens, and what they agree on", ["packages/api/core.ts"], ["packages/wire/v1.ts"]],
+    ["the client's account and relay code, which the ovis command shares", ["apps/web/bridge/lib/relay/shellState.ts"], ["apps/web/bridge/lib/account/myPcs.ts"], ["apps/web/bridge/lib/nativeApp.ts"], ["apps/web/bridge/lib/shellMode.ts"]],
+    ["the client code that code loads", ["apps/web/bridge/lib/i18n/language.ts"], ["packages/terminal/colorMath.ts"]],
     ["the docs", ["docs/development.md"]],
     ["a folder the list does not name", ["plugins/new/index.ts"]],
-    ["a folder's own name, which is no path inside it", ["apps/web/src"]],
-    ["a name git quotes", ["\"apps/web/src/\\303\\251.ts\""]],
-    ["one reaching path among client ones", ["apps/web/src/App.tsx", "apps/host/index.ts", "apps/web/src/styles.css"]],
+    ["a folder's own name, which is no path inside it", ["apps/web/client"]],
+    ["a name git quotes", ["\"apps/web/client/\\303\\251.ts\""]],
+    ["one reaching path among client ones", ["apps/web/client/main.tsx", "apps/host/index.ts", "apps/web/client/style.css"]],
     ["no path at all", []],
   ])("keeps them for %s", (_, ...lists) => {
     for (const paths of lists as string[][]) expect(reach(...paths)).toBe("server=true\n");
   });
 
   it.each([
-    ["the client", ["apps/web/src/App.tsx", "apps/web/src/components/Sidebar.tsx", "apps/web/src/styles.css", "apps/web/src/lib/api.ts"]],
-    ["the client's tests", ["apps/web/src/components/Sidebar.test.tsx"]],
-    ["its static files and page", ["apps/web/public/manifest.webmanifest", "apps/web/index.html"]],
-    ["a changelog fragment beside the client", ["changelog.d/fix.md", "apps/web/src/App.tsx"]],
+    ["the client", ["apps/web/client/main.tsx", "apps/web/client/screens/list.tsx", "apps/web/client/style.css", "apps/web/bridge/boot.ts"]],
+    ["the client's tests", ["apps/web/client/pcs.test.ts"]],
+    ["its static files and page", ["apps/web/public/manifest.webmanifest", "apps/web/client/index.html"]],
+    ["a changelog fragment beside the client", ["changelog.d/fix.md", "apps/web/client/main.tsx"]],
   ])("leaves them out for %s", (_, paths) => {
     expect(reach(...paths)).toBe("server=false\n");
   });
 
   it("reads a last line that has no newline", () => {
-    const result = spawnSync("bash", [join(root, "scripts/ci-server-reach.sh")], { input: "apps/web/src/App.tsx\nserver/index.ts", encoding: "utf8" });
+    const result = spawnSync("bash", [join(root, "scripts/ci-server-reach.sh")], { input: "apps/web/client/main.tsx\nserver/index.ts", encoding: "utf8" });
     expect(result.stdout).toBe("server=true\n");
   });
 
@@ -68,7 +68,7 @@ describe("a pull request's reach into the server-side jobs", () => {
         for (const line of (step.run ?? "").split("\n")) {
           for (const word of line.split(/[\s"()]+/)) {
             const path = normalize(word.replace(/^\.\//, ""));
-            if (/^(apps\/(?:host|cli)|server|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal|hc)|scripts|apps\/web\/src)\//.test(path) && existsSync(join(root, path))) for (const test of tests(path)) add(test, `ci.yml ${id}`);
+            if (/^(apps\/(?:host|cli)|server|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal|hc|api|agents|wire)|apps\/web\/(?:client|bridge|demo|ways)|scripts)\//.test(path) && existsSync(join(root, path))) for (const test of tests(path)) add(test, `ci.yml ${id}`);
           }
         }
       }
@@ -119,9 +119,9 @@ describe("a pull request's reach into the server-side jobs", () => {
 
 describe("ci.yml and the server-side jobs a change cannot reach", () => {
   it("gives bun test only paths from the repository's root, which match no file of the client's", () => {
-    // bun test's bare filter (apps/host/x) also selects a client test such as apps/web/src/lib/server/x-view.test.ts: ./apps/host/x does not
+    // bun test's bare filter (apps/host/x) also selects every test whose path has it somewhere: ./apps/host/x does not
     const bare = SERVER_JOBS.flatMap((id) => (ci.jobs[id]!.steps ?? []).flatMap((step) => (step.run ?? "").split("\n")))
-      .flatMap((line) => line.split(/[\s"()]+/)).filter((word) => /^(apps\/(?:host|cli)|server|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal|hc)|scripts|apps\/web\/src)\//.test(word));
+      .flatMap((line) => line.split(/[\s"()]+/)).filter((word) => /^(apps\/(?:host|cli)|server|packages\/(?:protocol|crypto|mux|ghostty-wasm|terminal|hc|api|agents|wire)|apps\/web\/(?:client|bridge|demo|ways)|scripts)\//.test(word));
     expect(bare).toEqual([]);
   });
 

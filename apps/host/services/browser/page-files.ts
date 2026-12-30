@@ -4,9 +4,12 @@
  * picks them, and the field has them then as if they had been picked there. Whatever else is begun in the page leaves the field
  * without one, as closing Chrome's own window does.
  */
+import { begins } from "../../../../packages/browser/cdp.ts";
+import { fileFieldScript, noFileScript, WORLD } from "../../../../packages/browser/page-scripts.ts";
 import type { PageFile } from "../../../../packages/protocol/browser-control.ts";
+import { DialogOpen } from "./page-dialogs.ts";
+import { TooLarge } from "./page-file-parts.ts";
 import type { Chrome } from "./page-frames.ts";
-import { fileFieldScript, noFileScript, WORLD } from "./page-scripts.ts";
 
 /** What a field takes is told up to so many letters: one that takes more kinds is said to take any. */
 const MOST_KINDS = 500;
@@ -15,8 +18,6 @@ const MOST_KINDS = 500;
  * in its field still, and may send that once more.
  */
 const KEPT_MS = 10 * 60_000;
-/** What goes on with something that was begun before, and begins nothing itself. */
-const GOES_ON = /^(?:mouseMoved|mouseReleased|mouseWheel|keyUp|touchMove|touchEnd|touchCancel)$/;
 
 interface Asking {
   readonly frameId: string;
@@ -43,8 +44,8 @@ export class PageFiles {
     private readonly chrome: Chrome,
     /** its own frame */
     private readonly page: string,
-    /** has a field take files: over once it has, and also as another page comes or a dialog opens, until which is closed Chrome says nothing. The field has them by then at the latest */
-    private readonly takes: (params: Record<string, unknown>, sessionId: string) => Promise<void>,
+    /** has a field take files: over once Chrome says that it has, or as a dialog opens, until which is closed Chrome says nothing: the field has them by then. It fails where that field has gone with its page */
+    private readonly takes: (params: { readonly files: readonly string[]; readonly objectId: string }, sessionId: string, agent?: AbortSignal) => Promise<void>,
     /** told as one asks, or does no more */
     private readonly changed: () => void,
   ) {}
@@ -100,17 +101,21 @@ export class PageFiles {
   }
 
   /** Input goes to the page. Whether that begins something there. */
-  passes(method: string, { type }: Record<string, unknown>): boolean {
-    const begins = method.startsWith("Input.") && !GOES_ON.test(String(type));
-    if (begins && this.asking) this.cancel();
-    return begins;
+  passes(method: string, params: Record<string, unknown>): boolean {
+    const is = begins(method, params);
+    if (is) this.goesOn();
+    return is;
   }
+
+  /** Somebody goes on in the page: a field that asks still gets none. */
+  goesOn(): void { if (this.asking) this.cancel(); }
 
   /**
    * Gives those files to the field that asks with that `id`, or none, in the `document` that is there now, and says whether it has
    * them. The page reads them from the disk whenever it wants to: `gone` is told once it has no more use for them.
+   * `agent`: an agent gives them, for as long as that lasts. It fails where a dialog is in the way of that, or they are too large to go there.
    */
-  async gives(id: string, files: readonly string[], document: string, gone: () => void): Promise<boolean> {
+  async gives(id: string, files: readonly string[], document: string, gone: () => void, agent?: AbortSignal): Promise<boolean> {
     const { asking } = this, file = this.asked(), given: Given = { document, gone };
     if (!asking || file?.id !== id || (files.length > 1 && !file.many)) return false;
     if (files.length === 0) {
@@ -121,15 +126,20 @@ export class PageFiles {
     this.changed();
     // before it has them: it may be gone with them by the time that Chrome says so
     this.given.add(given);
-    try { await this.takes({ files, backendNodeId: asking.backendNodeId }, asking.sessionId); } catch {
+    // the field itself, and not its number: another site counts from the beginning, and a field there may have that one by now
+    try { await this.takes({ files, objectId: asking.objectId! }, asking.sessionId, agent); } catch (error) {
       asking.answered = false;
       this.given.delete(given);
       if (this.asking === asking) this.changed();
+      if (error instanceof DialogOpen || error instanceof TooLarge) throw error;
       return false;
     }
     if (this.asking === asking) this.drops();
     return true;
   }
+
+  /** Another site is there, which may be told before its page is: what the one before asked for is over. */
+  leaves(): void { this.drops(); }
 
   /** That document is there now, which may be one from before. */
   comes(document: string): void {

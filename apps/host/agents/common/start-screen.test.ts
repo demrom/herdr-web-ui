@@ -154,6 +154,8 @@ describe("startScreenMetadata", () => {
     expect(agyStartScreenUnused(screen + status)).toBeFalse();
     expect(agyStartScreenUnused(screen + status.trim(), paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + "esc to cancel    Gemini Neon · high".padStart(40), paste)).toBeFalse();
+    const queued = "  Press up to edit queued messages   Gemini Neon · high";
+    expect(agyStartScreenUnused(screen.replaceAll(rule, "─".repeat(queued.length)) + queued, paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + "Switch Model".padStart(40), paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + status + "\n  Menu", paste)).toBeFalse();
   });
@@ -187,6 +189,43 @@ describe("startScreenMetadata", () => {
     expect(agyStartScreenUnused(` > hello\n\n ✦ Hi there\n\n${AGY}`)).toBeFalse();
   });
 
+  it("recognizes an empty Agy 1.6+ start screen when statusLine hides, replaces, or stacks under ? for shortcuts", () => {
+    const rule = "─".repeat(60);
+    const start = (boxRows: string[], tail: string[] = [], version = "1.6.4") => [
+      ` ▄▀▀▄        Antigravity CLI ${version}`,
+      " ▀▀▀▀▀▀       user@example.test (Google AI Pro)",
+      "    ▀▀▀▀▀▀▀▀      Gemini Carbon (Medium)",
+      "   ▄▀▀    ▀▀▄     ~/p",
+      "  ▄▀▀      ▀▀▄",
+      "",
+      rule,
+      ...boxRows,
+      rule,
+      ...tail,
+      "",
+    ].join("\n");
+    const modeHint = "> Accept-edits mode: file edits auto-approved (shift+tab to cycle)";
+    const wrappedHint = ["> Auto mode: edits & safe commands", "  auto-approved (shift+tab to", "  cycle)"];
+    for (const tail of [
+      [],
+      ["Hindsight · agent-lcars::ovis"],
+      ["Hindsight"],
+      ["Gemini 4 Neon (High) · Auto · ctx 26% · 5h 4%"],
+      ["? for shortcuts                       auto · Gemini Carbon · medium", "Hindsight · agent-lcars::ovis"],
+    ]) {
+      expect(agyStartScreenUnused(start([">"], tail), undefined, isCustomAgyStatusRow)).toBeTrue();
+      expect(agyStartScreenUnused(start([modeHint], tail), undefined, isCustomAgyStatusRow)).toBeTrue();
+      expect(agyStartScreenUnused(start(wrappedHint, tail), undefined, isCustomAgyStatusRow)).toBeTrue();
+      expect(agyStartScreenUnused(start(["> hello world", "  second line"], tail), "hello world\nsecond line", isCustomAgyStatusRow)).toBeTrue();
+    }
+    // Without ? for shortcuts, an unverified draft, folded paste, older Agy, mismatched rules, or stale shell row fails closed.
+    expect(agyStartScreenUnused(start(["> half a thought"], []), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start(["> [Pasted text #1 +18 lines]"], ["Hindsight · agent-lcars::ovis"]), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start([modeHint], [], "1.5.31"), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start([modeHint], ["main · dirty"]), undefined, isCustomAgyStatusRow)).toBeFalse();
+    expect(agyStartScreenUnused(start([modeHint], ["esc to cancel", "Hindsight · agent-lcars::ovis"]), undefined, isCustomAgyStatusRow)).toBeFalse();
+  });
+
   it("tells OpenCode's home screen, which shows no session, from a session's screen or one drawn over", () => {
     // recorded from OpenCode 2.2.2 in a herdr pane: wide, narrow ("open" over "code"), and a session after its first prompt
     const recorded = (name: string) => readFileSync(join(import.meta.dir, "../../fixtures", `${name}.txt`), "utf8");
@@ -211,6 +250,18 @@ describe("startScreenMetadata", () => {
     expect(startScreenMetadata("agy-transcript", three)).toEqual({ model: "Gemini 3.8 Flash", reasoning_effort: "high" });
     const crlf = AGY.replace("? for shortcuts   Gemini 3.8 Flash · high", "esc to cancel          auto · Gemini 4 Neon · high · 1 task(s) · /tasks\r");
     expect(startScreenMetadata("agy-transcript", crlf)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
+  });
+
+  it("keeps Agy's queue editing hint out of the model and leaves readiness unknown", () => {
+    const hint = "Press up to edit queued messages";
+    const read = (row: string) => startScreenMetadata("agy-transcript", AGY.replace(" ? for shortcuts   Gemini 3.8 Flash · high", row));
+    expect(read(`  ${hint}   Gemini Neon · high`)).toEqual({ model: "Gemini Neon", reasoning_effort: "high" });
+    expect(read(`${hint}    auto · Gemini 4 Carbon · medium ▇ 82%(3h) · 2 task(s) · /tasks\r`))
+      .toEqual({ model: "Gemini 4 Carbon", reasoning_effort: "medium" });
+    for (const row of [`  ${hint}`, `  ${hint} · high`, `  ${hint}   Gemini Neon ·`]) {
+      expect(read(row)).toEqual({ model: null, reasoning_effort: null });
+    }
+    expect(agyStatusRowAtRest(`  ${hint}   Gemini Neon · high`)).toBeNull();
   });
 
   it("reads Antigravity's status row with built-in usage indicators appended", () => {
@@ -270,6 +321,9 @@ describe("startScreenMetadata", () => {
     for (const running of ["esc to cancel                         auto · Gemini 4 Neon · high", "esc to cancel   auto · Gemini 4 Neon · high ▇ 82%(3h)", "esc to cancel   Gemini 4 Neon · high · 1 task(s) · /tasks"]) {
       expect(agyInterruptedAtRest(screen(status, running), isCustomAgyStatusRow)).toBe(false);
     }
+    const queued = screen(status, "Press up to edit queued messages   auto · Gemini Neon · high");
+    expect(agyInterruptedAtRest(queued, isCustomAgyStatusRow)).toBe(false);
+    expect(promptBoxEmpty(queued, ">", "", isCustomAgyStatusRow)).toBeNull();
     // a row that is no custom status (a shell prompt after Agy exited, two of them) is none
     expect(agyInterruptedAtRest(screen(status, "user@host:~$"), isCustomAgyStatusRow)).toBe(false);
     expect(agyInterruptedAtRest(screen(status, custom, custom), isCustomAgyStatusRow)).toBe(false);

@@ -1,6 +1,7 @@
 /** Agy owns one presence lock for the conversation currently displayed in this process. */
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { verifiedAgyResume } from "./agy-resume-stream.ts";
 import { heldPaths, LOCK, processIdentity } from "./agy-presence.ts";
 import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import { paneProcessInfo } from "../../herdr/client.ts";
@@ -8,12 +9,15 @@ import { argvOf } from "../../platform/linux-process.ts";
 import { probeProcess } from "../../platform/process-owner.ts";
 import { recentProcessTable } from "../common/agent-processes.ts";
 import { descendantProcesses, type ProcessRow } from "../../platform/windows-processes.ts";
+import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 import { agyStartScreenUnused } from "../common/start-screen.ts";
 
 export interface AgyStore {
   root: string; session: string; path: string; pid: number; started: string; ledgerIdentity?: string | null | undefined;
   /** set only on what Windows allows to be read (AgyReading), so that never passes for a store input is bound to */
   readOnly?: never;
+  /** Foreground stream visit when a stopped sibling owns the lock. */
+  resume?: string;
 }
 
 /** Only paths held by the selected process are candidates; directory contents aren't evidence. */
@@ -87,7 +91,7 @@ export async function agyPaneProcess(
 
 // A read through Chat also counts as a visit. Returning to the same PID and file must not revive
 // a previous answer or pending send. Eviction forgets the visit, never reuses its identity.
-const visits = new Map<string, { store: AgyStore | null; id: string; emptyVisit?: string }>();
+const visits = new Map<string, { store: AgyStore | null; id: string; emptyVisit?: string; first?: boolean }>();
 
 export function agyVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.id;
@@ -101,6 +105,12 @@ export function agyVisitStore(paneId: string): AgyStore | null {
 /** Only for knowing a new Agy's first conversation as its own. Never use an old visit to send input. */
 export function agyOpeningVisit(paneId: string): string | undefined {
   return visits.get(paneId)?.emptyVisit;
+}
+
+/** Whether the pane's visit is the first one made there and found an Agy that holds no conversation. */
+export function agyFirstVisitEmpty(paneId: string): boolean {
+  const entry = visits.get(paneId);
+  return entry?.first === true && entry.store === null;
 }
 
 /** Keep the visit until the owner exits or the PID belongs to another process. */
@@ -132,7 +142,7 @@ export function releaseAgyPane(paneId: string, visit: string | undefined): void 
 export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">, unheld?: (process: string) => void): Promise<AgyStore | null> {
   const id = pane.pane_id;
   const before = visits.get(id);
-  const store = await readAgyStore(pane, undefined, unheld);
+  const store = await readAgyStore(pane, undefined, unheld, true);
   const current = visits.get(id);
   if (current) {
     if (store ? sameAgyStore(store, current.store) : !current.store) return store;
@@ -148,13 +158,13 @@ export async function resolveAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">
   }
   // An older lookup cannot replace a newer observation.
   if (before !== current) return null;
-  visits.set(id, { store, id: crypto.randomUUID(), ...(store && current?.store === null && { emptyVisit: current.id }) });
+  visits.set(id, { store, id: crypto.randomUUID(), ...(store && current?.store === null && { emptyVisit: current.id }), first: !current });
   if (visits.size > 4096) visits.delete(visits.keys().next().value!);
   return store;
 }
 
 /** The store the pane's Agy holds locked now, read without counting as a visit (agyVisit): for a reader outside Chat. */
-export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">, socket?: string, unheld?: (process: string) => void): Promise<AgyStore | null> {
+export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">, socket?: string, unheld?: (process: string) => void, chat = false): Promise<AgyStore | null> {
   if (pane.agent !== "agy" || (process.platform !== "linux" && process.platform !== "darwin")) return null;
   try {
     const readOwner = () => agyPaneProcess(pane.pane_id, undefined, undefined, socket);
@@ -171,6 +181,10 @@ export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">, s
     const paths = await heldPaths(pid);
     const store = paths ? agyStoreFromLocks(paths) : null;
     if (!store) {
+      if (chat && paths?.length === 0) {
+        const resumed = await verifiedAgyResume(pid, async old => agyStoreFromLocks(await heldPaths(old) ?? []));
+        if (resumed && resumed.started === before.started && (await readOwner())?.pid === pid) return resumed;
+      }
       unheld?.(unwrittenAgy(pane.pane_id, pid, before.started));
       return null;
     }
@@ -181,7 +195,7 @@ export async function readAgyStore(pane: Pick<HerdrPane, "agent" | "pane_id">, s
 
 const unwrittenAgy = (paneId: string, pid: number, started: string): string => `unwritten:agy:${paneId}:${pid}:${started}`;
 
-const AGY_SESSION_FLAGS = new Set(["-c", "--continue", "--conversation", "--remote-agent", "-p", "--print", "--prompt", "-i", "--prompt-interactive"]);
+const AGY_SESSION_FLAGS = new Set(["-c", "--continue", "-r", "--resume", "--conversation", "--remote-agent", "-p", "--print", "--prompt", "-i", "--prompt-interactive"]);
 
 function agyProcessArgv(owner: { pid: number; argv?: string[] | null }): string[] | null {
   if (Array.isArray(owner.argv) && owner.argv.length > 0) return owner.argv;
@@ -191,7 +205,7 @@ function agyProcessArgv(owner: { pid: number; argv?: string[] | null }): string[
 
 function agyStartedOnNoSession(owner: { pid: number; argv?: string[] | null }): boolean {
   const argv = agyProcessArgv(owner);
-  return argv !== null && !argv.slice(1).some((arg) => AGY_SESSION_FLAGS.has(arg) || /^--(?:conversation|remote-agent|prompt|prompt-interactive)=/.test(arg));
+  return argv !== null && !argv.slice(1).some((arg) => AGY_SESSION_FLAGS.has(arg) || /^(?:-r|--(?:resume|conversation|remote-agent|prompt|prompt-interactive))=/.test(arg));
 }
 
 /**
@@ -201,12 +215,13 @@ function agyStartedOnNoSession(owner: { pid: number; argv?: string[] | null }): 
  * Keep the same banner, rules, footer and whole-box checks as for visible text.
  */
 function agyFirstScreen(screen: string, pasted?: string): boolean {
-  if (agyStartScreenUnused(screen, pasted)) return true;
+  const unused = (draft?: string) => agyStartScreenUnused(screen, draft, isCustomAgyStatusRow);
+  if (unused(pasted)) return true;
   if (!pasted || !screen.includes("[Pasted text #1 ")) return false;
   const lines = pasted.split("\n");
-  if (lines.length > 1 && agyStartScreenUnused(screen, `[Pasted text #1 +${lines.length} lines]`)) return true;
+  if (lines.length > 1 && unused(`[Pasted text #1 +${lines.length} lines]`)) return true;
   return lines.length <= 15 && lines.some(line => Array.from(line).length > 1000)
-    && agyStartScreenUnused(screen, `[Pasted text #1 ${Array.from(pasted).length} chars]`);
+    && unused(`[Pasted text #1 ${Array.from(pasted).length} chars]`);
 }
 
 export async function agyFreshSession(pane: Pick<HerdrPane, "agent" | "pane_id">, screen: string, pasted?: string): Promise<string | null> {
@@ -260,5 +275,5 @@ export async function agyShown(pane: Pick<HerdrPane, "agent" | "pane_id">): Prom
 
 export function sameAgyStore(a: Omit<AgyStore, "readOnly">, b: Omit<AgyStore, "readOnly"> | null): boolean {
   return b !== null && a.pid === b.pid && a.started === b.started && a.path === b.path
-    && a.ledgerIdentity === b.ledgerIdentity;
+    && a.ledgerIdentity === b.ledgerIdentity && a.resume === b.resume;
 }
